@@ -1,0 +1,130 @@
+Allow Windows drivers that expose NT shared handles without legacy KMT handles.
+Query the specific R8 or R16 texture import and shared fence required by
+the D3D11 decoder. Preserve the codec changes from c4a679fb and 674d4ccd.
+This changes no bitstream or shader arithmetic.
+
+diff --git a/pyrowave-shared.def b/pyrowave-shared.def
+index d2f6fd3..69d1474 100644
+--- a/pyrowave-shared.def
++++ b/pyrowave-shared.def
+@@ -9,6 +9,7 @@ EXPORTS
+ 	pyrowave_device_report_performance_stats
+ 	pyrowave_device_get_vk_device_handles
+ 	pyrowave_device_confirm_interop_support
++	pyrowave_device_confirm_d3d11_interop_support
+ 	pyrowave_device_set_queue_type
+ 	pyrowave_device_set_frame_contexts
+ 	pyrowave_device_destroy
+diff --git a/pyrowave.h b/pyrowave.h
+index 3a11d8c..21a8a70 100644
+--- a/pyrowave.h
++++ b/pyrowave.h
+@@ -206,6 +206,12 @@ pyrowave_device_set_frame_contexts(pyrowave_device device, unsigned count);
+ PYROWAVE_PUBLIC_API bool
+ pyrowave_device_confirm_interop_support(pyrowave_device device);
+ 
++// Windows D3D11 decoder imports, for the selected R8/R16 plane format only.
++// Generic interop support above retains its broader consumer requirements.
++// On failure, reason receives a static diagnostic string when non-null.
++PYROWAVE_PUBLIC_API bool
++pyrowave_device_confirm_d3d11_interop_support(pyrowave_device device, VkFormat format, const char **reason);
++
+ // All encoders and decoders must have been destroyed before destroying the device.
+ PYROWAVE_PUBLIC_API void pyrowave_device_destroy(pyrowave_device device);
+ ////
+diff --git a/pyrowave_c.cpp b/pyrowave_c.cpp
+index 366f2bf..0a13acd 100644
+--- a/pyrowave_c.cpp
++++ b/pyrowave_c.cpp
+@@ -6,6 +6,7 @@
+ #include "image.hpp"
+ #include "buffer.hpp"
+ #include "pyrowave.h"
++#include "pyrowave_d3d11_interop.hpp"
+ #include "pyrowave_decoder.hpp"
+ #include "pyrowave_encoder.hpp"
+ #include "logging.hpp"
+@@ -351,10 +352,8 @@ static bool pyrowave_device_confirm_external_memory_support(pyrowave_device devi
+ 	static const VkExternalMemoryHandleTypeFlagBits required_external_types[] = {
+ #ifdef _WIN32
+ 		VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT,
+-		VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_KMT_BIT,
+ 		VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D12_RESOURCE_BIT,
+ 		VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT,
+-		VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_KMT_BIT,
+ #else
+ 		VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT,
+ 		VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT,
+@@ -401,6 +400,30 @@ static bool pyrowave_device_confirm_external_memory_support(pyrowave_device devi
+ 	return true;
+ }
+ 
++bool pyrowave_device_confirm_d3d11_interop_support(pyrowave_device device, VkFormat format, const char **reason)
++{
++    const char *failure = "D3D11 interop requires Windows";
++#ifdef _WIN32
++    if (!device) failure = "missing Vulkan device";
++    else if (!vkGetPhysicalDeviceExternalSemaphoreProperties || !vkGetPhysicalDeviceImageFormatProperties2)
++        failure = "external image/semaphore query unavailable";
++    else failure = PyroWave::checkD3D11Interop(format,
++        device->device.get_device_features().supports_external,
++        [&](VkFormat f, VkImageType type, VkImageTiling tiling, VkImageUsageFlags usage,
++            VkImageCreateFlags flags, const VkPhysicalDeviceExternalImageFormatInfo *external,
++            VkImageFormatProperties2 *properties) {
++            return device->device.get_image_format_properties(f, type, tiling, usage, flags, external, properties);
++        },
++        [&](const VkPhysicalDeviceExternalSemaphoreInfo *info, VkExternalSemaphoreProperties *properties) {
++            vkGetPhysicalDeviceExternalSemaphoreProperties(device->device.get_physical_device(), info, properties);
++        });
++#else
++    (void)device; (void)format;
++#endif
++    if (reason) *reason = failure;
++    return failure == nullptr;
++}
++
+ bool pyrowave_device_confirm_interop_support(pyrowave_device device)
+ {
+ 	Util::set_thread_logging_interface(&null_logger);
+diff --git a/pyrowave_d3d11_interop.hpp b/pyrowave_d3d11_interop.hpp
+new file mode 100644
+index 0000000..c6e7123
+--- /dev/null
++++ b/pyrowave_d3d11_interop.hpp
+@@ -0,0 +1,36 @@
++#pragma once
++
++// Query only the image/fence families used by Moonlight's D3D11 decoder.
++// Callbacks keep the production predicate testable without a GPU or OS handles.
++namespace PyroWave {
++template<class ImageQuery, class SemaphoreQuery>
++const char* checkD3D11Interop(VkFormat format, bool externalAvailable,
++                            ImageQuery imageQuery, SemaphoreQuery semaphoreQuery)
++{
++    if (format != VK_FORMAT_R8_UNORM && format != VK_FORMAT_R16_UNORM)
++        return "invalid D3D11 plane format";
++    if (!externalAvailable) return "external Win32 memory/semaphore extensions unavailable";
++    VkPhysicalDeviceExternalImageFormatInfo external = {
++        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_IMAGE_FORMAT_INFO};
++    external.handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_D3D11_TEXTURE_BIT;
++    VkExternalImageFormatProperties imported = {
++        VK_STRUCTURE_TYPE_EXTERNAL_IMAGE_FORMAT_PROPERTIES};
++    VkImageFormatProperties2 properties = {VK_STRUCTURE_TYPE_IMAGE_FORMAT_PROPERTIES_2, &imported};
++    if (!imageQuery(format, VK_IMAGE_TYPE_2D, VK_IMAGE_TILING_OPTIMAL,
++                    VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
++                    VK_IMAGE_CREATE_MUTABLE_FORMAT_BIT, &external, &properties) ||
++        !(imported.externalMemoryProperties.externalMemoryFeatures & VK_EXTERNAL_MEMORY_FEATURE_IMPORTABLE_BIT))
++        return format == VK_FORMAT_R8_UNORM ? "R8 D3D11 NT texture import unavailable" :
++                                             "R16 D3D11 NT texture import unavailable";
++    // D3D11 shared fences use D3D12_FENCE timeline handles. The legacy query
++    // intentionally has no semaphore-type pNext, matching the actual import.
++    VkPhysicalDeviceExternalSemaphoreInfo fence = {
++        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTERNAL_SEMAPHORE_INFO};
++    fence.handleType = VK_EXTERNAL_SEMAPHORE_HANDLE_TYPE_D3D12_FENCE_BIT;
++    VkExternalSemaphoreProperties semaphore = {VK_STRUCTURE_TYPE_EXTERNAL_SEMAPHORE_PROPERTIES};
++    semaphoreQuery(&fence, &semaphore);
++    if (!(semaphore.externalSemaphoreFeatures & VK_EXTERNAL_SEMAPHORE_FEATURE_IMPORTABLE_BIT))
++        return "D3D12-fence timeline import unavailable";
++    return nullptr;
++}
++}

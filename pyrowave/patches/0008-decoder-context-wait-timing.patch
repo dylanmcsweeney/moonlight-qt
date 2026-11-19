@@ -1,0 +1,84 @@
+Preserve the decoder context-wait diagnostics added in ccf21a1e.
+Report CPU wall time spent advancing Granite frame contexts through the
+opt-in timing variant, and retain the existing decode entry point.
+This changes no bitstream or shader arithmetic.
+
+diff --git a/pyrowave.h b/pyrowave.h
+index a8d2f65..3a11d8c 100644
+--- a/pyrowave.h
++++ b/pyrowave.h
+@@ -634,6 +634,16 @@ pyrowave_decoder_decode_gpu_buffer(pyrowave_decoder decoder,
+                                    const pyrowave_gpu_sync_operation *release,
+                                    const pyrowave_gpu_buffers *buffers);
+ 
++// Diagnostic variant. context_wait_us is the CPU wall time spent advancing
++// Granite's frame context before recording this frame's decode commands.
++// Pass NULL when this measurement is not needed.
++PYROWAVE_PUBLIC_API pyrowave_result
++pyrowave_decoder_decode_gpu_buffer_with_context_timing(pyrowave_decoder decoder,
++                                                       const pyrowave_gpu_sync_operation *acquire,
++                                                       const pyrowave_gpu_sync_operation *release,
++                                                       const pyrowave_gpu_buffers *buffers,
++                                                       uint64_t *context_wait_us);
++
+ // A command buffer must not be set on pyrowave_device.
+ PYROWAVE_PUBLIC_API pyrowave_result
+ pyrowave_decoder_decode_cpu_buffer_synchronous(pyrowave_decoder decoder, const pyrowave_cpu_buffer *buffers);
+diff --git a/pyrowave_c.cpp b/pyrowave_c.cpp
+index 920ad54..366f2bf 100644
+--- a/pyrowave_c.cpp
++++ b/pyrowave_c.cpp
+@@ -12,6 +12,8 @@
+ #include "slangmosh_scaler.hpp"
+ #include "scaler.hpp"
+ 
++#include <chrono>
++
+ using namespace Granite;
+ using namespace Vulkan;
+ using namespace PyroWave;
+@@ -1643,17 +1645,24 @@ bool pyrowave_decoder_decode_is_ready_with_sideband(pyrowave_decoder decoder, bo
+ }
+ 
+ pyrowave_result
+-pyrowave_decoder_decode_gpu_buffer(pyrowave_decoder decoder,
+-                                   const pyrowave_gpu_sync_operation *acquire,
+-                                   const pyrowave_gpu_sync_operation *release,
+-                                   const pyrowave_gpu_buffers *buffers)
++pyrowave_decoder_decode_gpu_buffer_with_context_timing(pyrowave_decoder decoder,
++                                                       const pyrowave_gpu_sync_operation *acquire,
++                                                       const pyrowave_gpu_sync_operation *release,
++                                                       const pyrowave_gpu_buffers *buffers,
++                                                       uint64_t *context_wait_us)
+ {
++	if (context_wait_us)
++		*context_wait_us = 0;
+ 	if (decoder->pyro_device->cmd && (acquire || release))
+ 		return PYROWAVE_ERROR_INVALID_ARGUMENT;
+ 
+ 	Util::set_thread_logging_interface(&null_logger);
+ 	auto *device = decoder->device;
++	auto before_context = context_wait_us ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+ 	device->next_frame_context();
++	if (context_wait_us)
++		*context_wait_us = std::chrono::duration_cast<std::chrono::microseconds>(
++			std::chrono::steady_clock::now() - before_context).count();
+ 
+ 	WrappedViewBuffers transient_views = {};
+ 	const WrappedViewBuffers *views = nullptr;
+@@ -1747,6 +1756,15 @@ pyrowave_decoder_decode_gpu_buffer(pyrowave_decoder decoder,
+ 	return PYROWAVE_SUCCESS;
+ }
+ 
++pyrowave_result
++pyrowave_decoder_decode_gpu_buffer(pyrowave_decoder decoder,
++                                   const pyrowave_gpu_sync_operation *acquire,
++                                   const pyrowave_gpu_sync_operation *release,
++                                   const pyrowave_gpu_buffers *buffers)
++{
++	return pyrowave_decoder_decode_gpu_buffer_with_context_timing(decoder, acquire, release, buffers, nullptr);
++}
++
+ pyrowave_result
+ pyrowave_decoder_decode_cpu_buffer_synchronous(pyrowave_decoder decoder, const pyrowave_cpu_buffer *buffers)
+ {

@@ -22,3 +22,4 @@ References: [Windows Installer ProductVersion](https://learn.microsoft.com/en-us
 Artifact manifests are added after successful MSI assembly. Remaining integration candidates and deferred work are tracked in [moonlight-update-todo.md](moonlight-update-todo.md).
 
 - [7.1.1.3](releases/7.1.1.3.md) corrects the stale GUI version in the second installer. [Artifact manifest](releases/manifests/7.1.1.3.json).
+- [7.1.1.4](releases/7.1.1.4.md) updates Windows PyroWave decoder compatibility, calibration, and loss warnings.

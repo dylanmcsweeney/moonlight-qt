@@ -1085,7 +1085,8 @@ Flickable {
                                                      settingsPage.calibrationHostUuid,
                                                      calibrationDialog.testFps,
                                                      Math.round(Screen.width * Screen.devicePixelRatio),
-                                                     Math.round(Screen.height * Screen.devicePixelRatio))
+                                                     Math.round(Screen.height * Screen.devicePixelRatio),
+                                                     settingsPage.calibrationSettings)
                         }
                     }
 
@@ -1184,11 +1185,11 @@ Flickable {
                         else if (option.tier === "vrrLarge") {
                             details.push(qsTr("Slow frames use nearly the whole frame, so only the Smooth VRR latency mode's larger buffer hides them; other modes and fixed-refresh displays would stutter."))
                         }
-                        details.push(qsTr("%1 Mbps reaches %2 dB on the codec author's quality scale; he recommends %3 Mbps (35 dB) for this format.")
-                                     .arg(option.bitrateKbps / 1000).arg(option.qualityDb.toFixed(1))
+                        details.push(qsTr("%1 Mbps of image data reaches %2 dB on the codec author's quality scale. The recommendation for this format is %3 Mbps (35 dB).")
+                                     .arg(option.imageKbps / 1000).arg(option.qualityDb.toFixed(1))
                                      .arg(option.guideKbps / 1000))
                         if (option.deviceLimited) details.push(qsTr("The bitrate was lowered so this device keeps up."))
-                        else if (option.linkLimited) details.push(qsTr("The bitrate is capped by this device's network link."))
+                        else if (option.linkLimited) details.push(qsTr("The bandwidth estimate limits the bitrate."))
                         return details.join(" ")
                     }
 

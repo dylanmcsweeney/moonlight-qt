@@ -100,7 +100,7 @@ public:
     bool running = false;
     QString message, linkSummary;
     QVariantList results;
-    Q_INVOKABLE void start(QObject*, const QString&, int, int, int) {}
+    Q_INVOKABLE void start(QObject*, const QString&, int, int, int, StreamingPreferences*) {}
     Q_INVOKABLE void cancel() {}
 };
 

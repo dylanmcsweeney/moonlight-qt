@@ -1,5 +1,7 @@
 #pragma once
 
+#include "settings/streamingpreferences.h"
+
 #include <QObject>
 #include <QPointer>
 #include <QThread>
@@ -13,8 +15,8 @@ class ComputerManager;
 
 // Finds, for each resolution and PyroWave format at one frame rate, the
 // highest bitrate at which this device decodes and draws 99% of frames within
-// the frame period, capped by a measured host-to-client download and both
-// known wired link speeds. It does not change settings.
+// the frame period, with a bandwidth estimate from a host-to-client HTTPS
+// download and known wired link speeds. It does not change settings.
 class PyroWaveCalibrator : public QObject
 {
     Q_OBJECT
@@ -34,9 +36,10 @@ public:
 
     // displayWidth/displayHeight size the render that each test frame goes
     // through, as a stream drawing to that display would. Zero renders at the
-    // stream's own resolution.
+    // stream's own resolution. The profile supplies the stream packet size.
     Q_INVOKABLE void start(ComputerManager* manager, const QString& hostUuid, int fps,
-                           int displayWidth = 0, int displayHeight = 0);
+                           int displayWidth = 0, int displayHeight = 0,
+                           StreamingPreferences* profile = nullptr);
     // Stops after the current network transfer or format; finished results stay.
     Q_INVOKABLE void cancel();
 

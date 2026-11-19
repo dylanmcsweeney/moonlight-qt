@@ -5,6 +5,7 @@
 #include "backend/nvhttp.h"
 #include "streaming/session.h"
 #include "streaming/video/pyrowave/pyrowavebitrate.h"
+#include "streaming/video/pyrowave/pyrowavecalibrationpolicy.h"
 
 #include <QMetaObject>
 #include <QReadWriteLock>
@@ -49,11 +50,10 @@ constexpr double kReducedQualityDb = 32.0;
 // The regression's lowest level. A format that falls behind at this bitrate
 // falls behind at any useful one.
 constexpr double kFloorQualityDb = PYROWAVE_REGRESSION_MIN_PSNR_HVS_M_H;
-// Record padding, FEC parity, RTP/UDP/IP headers, audio and input ride on top
-// of the codec's byte budget, so the bitrate may use this share of the link.
+// Keep some margin below the bulk HTTPS download and known endpoint speeds.
+// Legacy hosts also use this margin to cover their stream overhead.
 constexpr double kLinkShare = 0.8;
-// Bisection steps between the floor and the highest bitrate tried.
-constexpr int kBitrateSearchSteps = 1;
+constexpr int kMaxAppliedKbps = 3000000; // PyroWave bitrate slider ceiling.
 // Decoded frames waiting to be drawn, as a stream's decoder thread runs ahead
 // of its renderer.
 constexpr size_t kQueuedFrames = 3;
@@ -69,10 +69,6 @@ constexpr double kCostPercentile = 0.99;
 // beyond it, only a large VRR buffer does.
 constexpr double kAnyDisplayShare = 0.6;
 constexpr double kVrrShare = 0.8;
-// A lower bitrate is only searched when it cuts the GPU time per frame by at
-// least this share; otherwise passing at it would be run-to-run noise at the
-// edge of the frame period, bought with picture quality.
-constexpr double kMinimumBitrateSaving = 0.1;
 
 struct Sample {
     int width = 0;
@@ -89,19 +85,14 @@ struct Sample {
     bool deviceLimited = false;
     int guideKbps = 0;
     int bitrateKbps = 0;
+    int imageKbps = 0;
     double qualityDb = 0;
-    // At bitrateKbps or, when the format can't keep up, the lowest bitrate
-    // tried: the kCostPercentile GPU time per frame, and its share of the
-    // frame period
+    // At imageKbps: the kCostPercentile GPU time per frame, and its share of
+    // the frame period.
     double frameMs = 0;
     double load = 0;
     QString error;
 };
-
-int roundDownKbps(double kbps)
-{
-    return int(std::floor(kbps / 5000.0)) * 5000;
-}
 
 #if defined(HAVE_PYROWAVE) && (defined(Q_OS_LINUX) || defined(Q_OS_WIN32))
 
@@ -442,9 +433,10 @@ double percentile(std::vector<double> values, double share)
 class FormatTester {
 public:
     FormatTester(pyrowave_device device, Renderer& renderer, int width, int height, int fps,
-                 bool chroma444, bool hdr, const std::atomic<bool>& cancelled)
+                 bool chroma444, bool hdr, int packetSize, const std::atomic<bool>& cancelled)
         : m_Renderer(renderer), m_Width(width), m_Height(height), m_Fps(fps),
-          m_Chroma444(chroma444), m_Hdr(hdr), m_Cancelled(cancelled), m_Source(width, height, chroma444)
+          m_Chroma444(chroma444), m_Hdr(hdr), m_PacketSize(packetSize),
+          m_Cancelled(cancelled), m_Source(width, height, chroma444)
     {
         pyrowave_encoder_create_info info = {};
         info.device = device;
@@ -529,7 +521,7 @@ private:
             return false;
         }
         size_t packetCount = 0;
-        const size_t shard = 1392 - 16;
+        const size_t shard = size_t(m_PacketSize - 16);
         if (pyrowave_encoder_compute_num_packets_with_padding(m_Encoder, shard, 8, &packetCount) != PYROWAVE_SUCCESS) {
             m_Error = QStringLiteral("Could not packetize test image");
             return false;
@@ -647,6 +639,7 @@ private:
     int m_Fps;
     bool m_Chroma444;
     bool m_Hdr;
+    int m_PacketSize;
     const std::atomic<bool>& m_Cancelled;
     Planes m_Source;
     pyrowave_encoder m_Encoder = nullptr;
@@ -655,12 +648,10 @@ private:
     QString m_Error;
 };
 
-// The highest bitrate up to the author's recommendation (and the link cap)
-// at which the kCostPercentile frame still fits the frame period. If the top bitrate
-// misses, the floor is tried; if that keeps up, bisection on the quality scale
-// finds the highest bitrate that does.
+// Test the highest allowed image bitrate up to the author's recommendation.
 Sample calibrateFormat(pyrowave_device device, Renderer& renderer, int width, int height, int fps,
-                       bool chroma444, bool hdr, int linkCapKbps, const std::atomic<bool>& cancelled)
+                       bool chroma444, bool hdr, const PyroWaveCalibration::BitrateBudget& budget,
+                       int imageCapKbps, const std::atomic<bool>& cancelled)
 {
     Sample sample;
     sample.width = width;
@@ -668,20 +659,14 @@ Sample calibrateFormat(pyrowave_device device, Renderer& renderer, int width, in
     sample.chroma444 = chroma444;
     sample.hdr = hdr;
     sample.guideKbps = pyroWaveRecommendedKbps(width, height, fps, chroma444, hdr);
-    int topKbps = sample.guideKbps;
-    if (linkCapKbps > 0 && linkCapKbps < topKbps) {
-        topKbps = linkCapKbps;
-        sample.linkLimited = true;
-    }
-    const auto quality = [&](int kbps) {
-        return pyroWaveQualityDb(width, height, fps, chroma444, hdr, kbps);
-    };
+    const int topKbps = (std::min)(sample.guideKbps, imageCapKbps);
+    sample.linkLimited = topKbps < sample.guideKbps;
     const double availableMs = 1000.0 / fps * kPeriodShare;
     const auto keepsUp = [&](const Probe& probe) {
         return probe.ok && !probe.overloaded && probe.frameMs <= availableMs;
     };
 
-    FormatTester tester(device, renderer, width, height, fps, chroma444, hdr, cancelled);
+    FormatTester tester(device, renderer, width, height, fps, chroma444, hdr, budget.transport.packetsize, cancelled);
     if (!tester.error().isEmpty()) {
         sample.error = tester.error();
         return sample;
@@ -697,67 +682,31 @@ Sample calibrateFormat(pyrowave_device device, Renderer& renderer, int width, in
         }
         return probe;
     };
-    Probe best = measure(topKbps);
-    if (!best.ok) {
-        sample.error = best.error;
+    const int floorKbps = PyroWaveCalibration::roundDown(
+        pyroWaveKbpsForQuality(width, height, fps, chroma444, hdr, kFloorQualityDb));
+    const auto selected = PyroWaveCalibration::searchDevice(topKbps, floorKbps,
+        measure, [&](int kbps) { return tester.probe(kbps, true); }, keepsUp,
+        [&] { return cancelled.load(); });
+    if (!selected.cost.ok) {
+        sample.error = selected.cost.error;
         return sample;
     }
     sample.valid = true;
-    int bestKbps = topKbps;
-    if (!keepsUp(best)) {
-        const int floorKbps = roundDownKbps(pyroWaveKbpsForQuality(width, height, fps, chroma444, hdr,
-                                                                   kFloorQualityDb));
-        // Still selectable: a lower bitrate doesn't help, so it keeps the top one
-        const auto cantKeepUp = [&](const Probe& probe) {
-            sample.bitrateKbps = topKbps;
-            sample.qualityDb = quality(topKbps);
-            sample.frameMs = probe.frameMs;
-            sample.load = probe.load;
-            return sample;
-        };
-        if (floorKbps >= topKbps) {
-            return cantKeepUp(best);
-        }
-        const Probe floorCost = tester.probe(floorKbps, true);
-        if (!floorCost.ok || floorCost.meanMs > best.meanMs * (1.0 - kMinimumBitrateSaving)) {
-            return cantKeepUp(best);
-        }
-        const Probe floor = floorCost.overloaded ? floorCost : measure(floorKbps);
-        if (!keepsUp(floor)) {
-            return cantKeepUp(floor.ok ? floor : best);
-        }
-        sample.deviceLimited = true;
-        best = floor;
-        bestKbps = floorKbps;
-        double passingDb = kFloorQualityDb;
-        double failingDb = quality(topKbps);
-        for (int step = 0; step < kBitrateSearchSteps; ++step) {
-            const double middleDb = (passingDb + failingDb) / 2;
-            const int kbps = roundDownKbps(pyroWaveKbpsForQuality(width, height, fps, chroma444, hdr, middleDb));
-            if (kbps <= bestKbps || kbps >= topKbps) break;
-            const Probe middle = measure(kbps);
-            if (keepsUp(middle)) {
-                passingDb = middleDb;
-                best = middle;
-                bestKbps = kbps;
-            }
-            else {
-                failingDb = middleDb;
-            }
-        }
-    }
-    sample.keepsUp = true;
-    sample.share = best.frameMs / availableMs;
-    sample.bitrateKbps = bestKbps;
-    sample.qualityDb = quality(bestKbps);
-    sample.frameMs = best.frameMs;
-    sample.load = best.load;
+    sample.keepsUp = keepsUp(selected.cost);
+    sample.deviceLimited = selected.deviceLimited;
+    sample.share = selected.cost.frameMs / availableMs;
+    sample.imageKbps = selected.imageKbps;
+    sample.bitrateKbps = budget.appliedKbps(sample.imageKbps, fps);
+    sample.qualityDb = pyroWaveQualityDb(width, height, fps, chroma444, hdr, sample.imageKbps);
+    sample.frameMs = selected.cost.frameMs;
+    sample.load = selected.cost.load;
     return sample;
 }
 
-QString runSweep(int fps, int displayWidth, int displayHeight, int linkCapKbps,
+QString runSweep(int fps, int displayWidth, int displayHeight, const PyroWaveCalibration::BitrateBudget& budget,
                  const std::atomic<bool>& cancelled, const std::function<void(const Sample&)>& report)
 {
+    const int imageCapKbps = budget.imageCapacity(fps);
     pyrowave_device device = nullptr;
     if (pyrowave_create_default_device(&device) != PYROWAVE_SUCCESS) {
         return QStringLiteral("No usable Vulkan device");
@@ -779,18 +728,18 @@ QString runSweep(int fps, int displayWidth, int displayHeight, int linkCapKbps,
                     for (bool hdr : {true, false}) {
                         if (cancelled.load()) break;
                         const Sample sample = calibrateFormat(device, renderer, resolution[0], resolution[1],
-                                                              fps, chroma444, hdr, linkCapKbps, cancelled);
+                                                              fps, chroma444, hdr, budget, imageCapKbps, cancelled);
                         // A format cut short by cancellation has no result
                         if (cancelled.load()) break;
                         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
-                                    "PyroWave calibration: %dx%d %s %d-bit %d FPS: %s, %d kbps (guide %d, link cap %d), "
+                                    "PyroWave calibration: %dx%d %s %d-bit %d FPS: %s, %d kbps applied (%d image, guide %d, link cap %d), "
                                     "%.1f dB, GPU p99 %.2f ms/frame (%.0f%% of the frame)%s%s",
                                     sample.width, sample.height, sample.chroma444 ? "4:4:4" : "4:2:0",
                                     sample.hdr ? 10 : 8, fps,
                                     !sample.valid ? "error" : !sample.keepsUp ? "falls behind" :
                                     sample.share > kVrrShare ? "needs a large VRR buffer" :
                                     sample.share > kAnyDisplayShare ? "needs VRR" : "keeps up on any display",
-                                    sample.bitrateKbps, sample.guideKbps, linkCapKbps, sample.qualityDb,
+                                    sample.bitrateKbps, sample.imageKbps, sample.guideKbps, budget.linkKbps, sample.qualityDb,
                                     sample.frameMs, sample.load * 100,
                                     sample.error.isEmpty() ? "" : ", error: ",
                                     sample.error.isEmpty() ? "" : sample.error.toUtf8().constData());
@@ -837,6 +786,7 @@ QVariantMap toMap(const Sample& sample)
             {QStringLiteral("deviceLimited"), sample.deviceLimited},
             {QStringLiteral("guideKbps"), sample.guideKbps},
             {QStringLiteral("bitrateKbps"), sample.bitrateKbps},
+            {QStringLiteral("imageKbps"), sample.imageKbps},
             {QStringLiteral("qualityDb"), sample.qualityDb},
             {QStringLiteral("frameMs"), sample.frameMs},
             {QStringLiteral("loadPercent"), qRound(sample.load * 100)},
@@ -862,7 +812,7 @@ void PyroWaveCalibrator::cancel()
 }
 
 void PyroWaveCalibrator::start(ComputerManager* manager, const QString& hostUuid, int fps,
-                               int displayWidth, int displayHeight)
+                               int displayWidth, int displayHeight, StreamingPreferences* profile)
 {
     if (m_Running || (m_Worker && m_Worker->isRunning())) return;
     if (fps < 10 || fps > 240) {
@@ -917,23 +867,44 @@ void PyroWaveCalibrator::start(ComputerManager* manager, const QString& hostUuid
 #if !defined(HAVE_PYROWAVE) || (!defined(Q_OS_LINUX) && !defined(Q_OS_WIN32))
     Q_UNUSED(displayWidth);
     Q_UNUSED(displayHeight);
+    Q_UNUSED(profile);
     m_Results.clear();
     m_Message = tr("Local PyroWave calibration requires a supported GPU decoder.");
     emit changed();
 #else
+    const int profilePacketSize = profile ? profile->packetSize : StreamingPreferences::get()->packetSize;
+    // Match moonlight-common-c's packet size alignment before computing shards.
+    const int packetSize = profilePacketSize - profilePacketSize % 16;
+    // Leave room for IP, UDP, RTP and encryption headers at the UDP size limit.
+    if (profilePacketSize != 0 && (packetSize < 256 || packetSize > 65456)) {
+        m_Results.clear();
+        m_Message = tr("The profile's packet size is out of range for PyroWave calibration.");
+        emit changed();
+        return;
+    }
+    auto cancelled = std::make_shared<std::atomic<bool>>(false);
+    m_Cancel = cancelled;
     m_Running = true;
     m_Results.clear();
     m_Message = tr("Testing host-to-client bandwidth…");
     emit changed();
 
-    auto cancelled = std::make_shared<std::atomic<bool>>(false);
-    m_Cancel = cancelled;
-    m_Worker = QThread::create([this, fps, displayWidth, displayHeight, linkMbps,
+    m_Worker = QThread::create([this, fps, displayWidth, displayHeight, linkMbps, packetSize,
                                 hostAddress, hostHttpsPort, hostCertificate, hostName,
                                 useTrueUid, cancelled] {
         int measuredMbps = 0;
         int hostLinkMbps = 0;
+        PyroWaveCalibration::BitrateBudget budget;
+        budget.transport.packetsize = packetSize;
+        if (packetSize == 0 && !cancelled->load()) {
+            NvComputer routeSnapshot {};
+            routeSnapshot.activeAddress = hostAddress;
+            // The streaming core can select a larger size for an unknown route.
+            // Estimate conservatively unless the route is known to be on-link.
+            budget.transport.packetsize = routeSnapshot.getActiveAddressReachability() == NvComputer::RI_LAN ? 1392 : 1024;
+        }
         try {
+            if (cancelled->load()) throw std::runtime_error("Calibration stopped");
             NvHTTP http(hostAddress, hostHttpsPort, hostCertificate, useTrueUid);
             const QString serverInfo = http.getServerInfo(NvHTTP::NVLL_ERROR);
             bool validBytes = false;
@@ -941,10 +912,26 @@ void PyroWaveCalibrator::start(ComputerManager* manager, const QString& hostUuid
             if (!validBytes || probeBytes != 32U * 1024U * 1024U) {
                 throw std::runtime_error("This host does not support PyroWave bandwidth calibration");
             }
+            const QString wireBudgetVersion = NvHTTP::getXmlString(serverInfo, "PyroWaveWireBudgetVersion");
+            if (!wireBudgetVersion.isEmpty() && wireBudgetVersion != "1") {
+                throw std::runtime_error("The host reported an unsupported PyroWave wire budget version");
+            }
+            budget.useWireBudget = wireBudgetVersion == "1";
+            if (budget.useWireBudget) {
+                bool validFec = false, validParity = false;
+                const int fec = NvHTTP::getXmlString(serverInfo, "PyroWaveCriticalFecPercentage").toInt(&validFec);
+                const int parity = NvHTTP::getXmlString(serverInfo, "PyroWaveMinParityShards").toInt(&validParity);
+                if (!validFec || fec < 0 || fec > 100 || !validParity || parity < 0 || parity > 255 ||
+                    (fec > 0 && parity == 255)) {
+                    throw std::runtime_error("The host reported an invalid PyroWave FEC configuration");
+                }
+                budget.transport.critical_fec_percentage = fec;
+                budget.transport.min_parity_shards = parity;
+            }
             hostLinkMbps = NvHTTP::getXmlString(serverInfo, "PyroWaveHostLinkMbps").toInt();
             // The first transfer warms TLS and the receiver. The slowest of
             // three subsequent transfers is a conservative bulk-throughput cap.
-            http.probePyroWaveDownloadMbps();
+            if (!cancelled->load()) http.probePyroWaveDownloadMbps();
             for (int i = 0; i < 3 && !cancelled->load(); ++i) {
                 const int sampleMbps = http.probePyroWaveDownloadMbps();
                 measuredMbps = measuredMbps == 0 ? sampleMbps : (std::min)(measuredMbps, sampleMbps);
@@ -955,10 +942,16 @@ void PyroWaveCalibrator::start(ComputerManager* manager, const QString& hostUuid
         }
         catch (const std::exception& e) {
             const QString error = QString::fromUtf8(e.what());
-            QMetaObject::invokeMethod(this, [this, error] {
+            QMetaObject::invokeMethod(this, [this, error, cancelled] {
                 m_Running = false;
-                m_Message = error;
-                m_LinkSummary = tr("Host-to-client bandwidth could not be measured.");
+                if (cancelled->load()) {
+                    m_Message = tr("Calibration stopped.");
+                    m_LinkSummary.clear();
+                }
+                else {
+                    m_Message = error;
+                    m_LinkSummary = tr("Host-to-client bandwidth could not be measured.");
+                }
                 emit changed();
             }, Qt::QueuedConnection);
             return;
@@ -967,6 +960,7 @@ void PyroWaveCalibrator::start(ComputerManager* manager, const QString& hostUuid
             QMetaObject::invokeMethod(this, [this] {
                 m_Running = false;
                 m_Message = tr("Calibration stopped.");
+                m_LinkSummary.clear();
                 emit changed();
             }, Qt::QueuedConnection);
             return;
@@ -974,8 +968,10 @@ void PyroWaveCalibrator::start(ComputerManager* manager, const QString& hostUuid
         int availableMbps = measuredMbps;
         if (hostLinkMbps > 0) availableMbps = (std::min)(availableMbps, hostLinkMbps);
         if (linkMbps > 0) availableMbps = (std::min)(availableMbps, linkMbps);
-        const int linkCapKbps = roundDownKbps(availableMbps * 1000.0 * kLinkShare);
-        if (linkCapKbps < 5000) {
+        budget.linkKbps = PyroWaveCalibration::roundDown((std::min)(availableMbps * 1000.0 * kLinkShare,
+                                                                  double(kMaxAppliedKbps)));
+        const int imageCapKbps = budget.imageCapacity(fps);
+        if (imageCapKbps < PyroWaveCalibration::stepKbps) {
             QMetaObject::invokeMethod(this, [this] {
                 m_Running = false;
                 m_Message = tr("This route is too slow for the minimum PyroWave bitrate.");
@@ -985,18 +981,22 @@ void PyroWaveCalibrator::start(ComputerManager* manager, const QString& hostUuid
             return;
         }
         QMetaObject::invokeMethod(this, [this, fps, hostName, measuredMbps, hostLinkMbps,
-                                         linkMbps, linkCapKbps] {
-            m_LinkSummary = tr("%1 → this PC: measured %2 Mbps; host link %3 Mbps; client link %4 Mbps. Video bitrate cap: %5 Mbps. 4K 4:4:4 at %6 FPS: SDR %7, HDR %8 by network capacity.")
+                                         linkMbps, budget, imageCapKbps] {
+            m_LinkSummary = tr("%1 → this PC: HTTPS download %2 Mbps, host link %3 Mbps, client link %4 Mbps. Estimated image bitrate cap: %5 Mbps. 4K 4:4:4 at %6 FPS: SDR %7, HDR %8 by estimated capacity.")
                 .arg(hostName).arg(measuredMbps)
                 .arg(hostLinkMbps > 0 ? QString::number(hostLinkMbps) : tr("unknown"))
                 .arg(linkMbps > 0 ? QString::number(linkMbps) : tr("unknown"))
-                .arg(linkCapKbps / 1000).arg(fps)
-                .arg(linkCapKbps >= pyroWaveRecommendedKbps(3840, 2160, fps, true, false) ? tr("supported") : tr("bandwidth-limited"))
-                .arg(linkCapKbps >= pyroWaveRecommendedKbps(3840, 2160, fps, true, true) ? tr("supported") : tr("bandwidth-limited"));
+                .arg(imageCapKbps / 1000).arg(fps)
+                .arg(imageCapKbps >= pyroWaveRecommendedKbps(3840, 2160, fps, true, false) ? tr("supported") : tr("bandwidth-limited"))
+                .arg(imageCapKbps >= pyroWaveRecommendedKbps(3840, 2160, fps, true, true) ? tr("supported") : tr("bandwidth-limited"));
+            if (budget.useWireBudget) {
+                m_LinkSummary += QStringLiteral(" ") + tr("Applied rates include FEC and packet overhead within the %1 Mbps bandwidth estimate.")
+                    .arg(budget.linkKbps / 1000);
+            }
             m_Message = tr("Timing each format on this device at %1 FPS…").arg(fps);
             emit changed();
         }, Qt::QueuedConnection);
-        const QString error = runSweep(fps, displayWidth, displayHeight, linkCapKbps, *cancelled,
+        const QString error = runSweep(fps, displayWidth, displayHeight, budget, *cancelled,
                                        [this](const Sample& sample) {
             const QVariantMap result = toMap(sample);
             QMetaObject::invokeMethod(this, [this, result] {

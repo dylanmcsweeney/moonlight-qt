@@ -1,6 +1,7 @@
 #include "assertions.h"
 #include "overlaymanager.h"
 #include "../../app/streaming/video/clientpacingwarning.h"
+#include "../../app/streaming/video/pyrowave/pyrowavepacketlosswarning.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <cassert>
@@ -45,6 +46,59 @@ public:
 
 int main(int argc, char** argv)
 {
+    {
+        PyroWavePacketLossWarning warning;
+        uint64_t now = 1000000;
+        // At 100 FPS and 100 packets per frame, each window has 30,000 packets.
+        const auto window = [&](unsigned lossPercent) {
+            bool visible = false;
+            for (unsigned frame = 0; frame < 300; ++frame, now += 10000) {
+                visible = warning.observe(now, true, 100, lossPercent);
+            }
+            return visible;
+        };
+        assert(!window(1));
+        assert(!window(15));
+        assert(!window(15)); // Two complete moderate-loss windows are required.
+        assert(window(10));
+        assert(window(5)); // The alert stays visible through the hysteresis band.
+        assert(!window(0)); // A complete recovery window clears the alert.
+        assert(!window(30));
+        assert(window(0)); // One complete high-loss window is sufficient.
+        assert(!window(0));
+        assert(!window(100));
+        assert(window(100));
+        assert(!warning.observe(now, false, 100, 100));
+        assert(!window(100));
+        assert(window(100));
+        now += 3000000;
+        assert(!warning.observe(now, true, 100, 100)); // Restart after a reporting gap.
+        assert(!window(100));
+        assert(warning.observe(now, true, 100, 100));
+        assert(!warning.observe(now - 1, true, 100, 100)); // Restart after a clock reversal.
+    }
+    {
+        PyroWavePacketLossWarning warning;
+        uint64_t now = 1000000;
+        // A hole in every frame can still be just 0.1% packet loss.
+        for (unsigned frame = 0; frame < 1200; ++frame, now += 10000)
+            assert(!warning.observe(now, true, 1000, 1));
+        // A third of frames can lose most of their packets without accounting
+        // for a significant share of the window's data packets.
+        for (unsigned frame = 0; frame < 1200; ++frame, now += 10000)
+            assert(!warning.observe(now, true, frame % 3 ? 1000 : 2, frame % 3 ? 0 : 1));
+        // A few large lossy frames can dominate the window's packet count.
+        warning = {};
+        for (unsigned frame = 0; frame < 300; ++frame, now += 10000)
+            assert(!warning.observe(now, true, frame % 10 ? 1 : 1000, frame % 10 ? 0 : 300));
+        assert(!warning.observe(now, true, 1, 0)); // 9000 / 30270 = 29.73%.
+        warning = {};
+        for (unsigned frame = 0; frame < 300; ++frame, now += 10000)
+            assert(!warning.observe(now, true, frame % 10 ? 1 : 1000, frame % 10 ? 0 : 310));
+        assert(warning.observe(now, true, 1, 0)); // 9300 / 30270 = 30.72%.
+        assert(warning.observe(now, true, 1, 0)); // Samples can share a timestamp.
+        assert(warning.observe(now + 10000, true, 0, 0)); // No invented recovery sample.
+    }
     {
         using Reason = ClientPacingWarning::Reason;
         ClientPacingWarning warning;
@@ -120,6 +174,29 @@ int main(int argc, char** argv)
         manager.setStatusMessage(StatusSource::Mouse, "");
         manager.setStatusMessage(StatusSource::Network, "");
         assert(!manager.isOverlayEnabled(OverlayStatusUpdate));
+
+        const std::string packetLoss = PyroWavePacketLossWarning::Message;
+        manager.setStatusMessage(StatusSource::Network, packetLoss);
+        manager.setStatusMessage(StatusSource::PacketLoss, packetLoss);
+        assert(manager.getOverlayText(OverlayStatusUpdate) == packetLoss);
+        manager.setStatusMessage(StatusSource::Network, "network loss");
+        manager.setStatusMessage(StatusSource::ClientPacing, "client pacing");
+        manager.setStatusMessage(StatusSource::HostLaunch, "host display warning");
+        assert(manager.getOverlayText(OverlayStatusUpdate) ==
+               "network loss\n\n" + packetLoss + "\n\nclient pacing\n\nhost display warning");
+        manager.setStatusMessage(StatusSource::Mouse, "mouse");
+        assert(manager.getOverlayText(OverlayStatusUpdate) == "mouse\n\nhost display warning");
+        manager.setStatusMessage(StatusSource::Network, "");
+        manager.setStatusMessage(StatusSource::Mouse, "");
+        assert(manager.getOverlayText(OverlayStatusUpdate) == packetLoss + "\n\nclient pacing\n\nhost display warning");
+        manager.setStatusMessage(StatusSource::PacketLoss, "");
+        assert(manager.getOverlayText(OverlayStatusUpdate) == "client pacing\n\nhost display warning");
+        manager.setStatusMessage(StatusSource::ClientPacing, "");
+        manager.setStatusMessage(StatusSource::HostLaunch, "");
+        assert(!manager.isOverlayEnabled(OverlayStatusUpdate));
+        const auto statusColor = manager.getOverlayColor(OverlayStatusUpdate);
+        assert(statusColor.r > 0 && statusColor.g == 0 && statusColor.b == 0);
+
         Presenter old(manager), replacement(manager);
         manager.setOverlayRenderer(&old);
         manager.updateOverlayText(OverlayDebug, "initial");

@@ -367,8 +367,10 @@ void FFmpegVideoDecoder::reset()
     }
 
     m_ClientPacingWarning = {};
+    m_PyroWavePacketLossWarning = {};
     if (Session::get() && !m_TestOnly) {
         Session::get()->getOverlayManager().setStatusMessage(Overlay::StatusSource::ClientPacing, "");
+        Session::get()->getOverlayManager().setStatusMessage(Overlay::StatusSource::PacketLoss, "");
     }
 
     // Windows normally roll over from submitDecodeUnit(). Session shutdown
@@ -2975,6 +2977,27 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
     }
 
     m_BwTracker.AddBytes(du->fullLength);
+
+    // Missing detail can shimmer without dropping a frame. Count every
+    // delivered PyroWave packet before the decoder can shed a stale frame.
+    if (m_PyroWaveActive && !m_TestOnly) {
+        auto* session = Session::get();
+        const bool active = session->clientPacingWarningsEnabled();
+        uint64_t totalPackets = 0, lostPackets = 0;
+        if (active) {
+            // Depacketization keeps a placeholder for each hole FEC could not recover.
+            for (auto* packet = du->bufferList; packet; packet = packet->next) {
+                ++totalPackets;
+                lostPackets += packet->bufferType == BUFFER_TYPE_LOST;
+            }
+        }
+        const bool wasVisible = m_PyroWavePacketLossWarning.isVisible();
+        const bool visible = m_PyroWavePacketLossWarning.observe(LiGetMicroseconds(), active, totalPackets, lostPackets);
+        if (visible != wasVisible) {
+            session->getOverlayManager().setStatusMessage(Overlay::StatusSource::PacketLoss,
+                visible ? PyroWavePacketLossWarning::Message : "");
+        }
+    }
 
     // Flip stats windows roughly every second
     if (LiGetMicroseconds() > m_ActiveWndVideoStats.measurementStartUs + 1000000) {

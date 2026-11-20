@@ -291,9 +291,8 @@ struct VrrPresentFeedback {
 struct VrrPresentRequest {
     bool latchedPresentation = false;
     bool collectDiagnostics = false;
-    // Nonzero on an unlatched request asks a latch-capable backend to latch
-    // anyway if the predecessor is not yet displayed or its refresh started
-    // less than this long ago. Only presentAdaptive() consults it.
+    // Nonzero on an unlatched request asks the backend to protect the native
+    // flip. Only presentAdaptive() consults it.
     uint64_t flipProtectionWindowUs = 0;
 };
 
@@ -340,6 +339,9 @@ public:
 
     // Join preparation before renderer teardown. Must also cancel queued work.
     virtual void stopFramePreparation() {}
+
+    // Interrupt queue admission without acquiring renderer locks.
+    virtual void interruptFrameWait(bool /*stopping*/) {}
 
     // Some backends select native protection per present; persistent Vulkan
     // Mailbox already provides it. Vulkan Immediate/FIFO return false and keep

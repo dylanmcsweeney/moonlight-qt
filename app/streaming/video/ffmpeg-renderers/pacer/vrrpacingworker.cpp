@@ -201,6 +201,8 @@ VrrPacingWorker::~VrrPacingWorker()
         m_FrameQueueNotEmpty.wakeAll();
     }
 
+    if (m_Presenter) m_Presenter->interruptFrameWait(true);
+
     if (m_WorkerThread != nullptr) {
         SDL_WaitThread(m_WorkerThread, nullptr);
         m_WorkerThread = nullptr;
@@ -364,6 +366,7 @@ void VrrPacingWorker::notifyWindowChanged(PWINDOW_STATE_CHANGE_INFO info)
     }
 
     m_PendingWindowStateFlags.fetch_or(flags);
+    if (m_Presenter) m_Presenter->interruptFrameWait(false);
     m_FrameQueueNotEmpty.wakeAll();
 }
 
@@ -861,11 +864,10 @@ int VrrPacingWorker::run()
             targetWait.schedulerDelayUs,
             targetWait.schedulerDelayValid);
 
-        // Let the backend confirm from native statistics that a planned
-        // tearing present will not land inside its predecessor's scanout.
+        // Require native flip protection even when the predecessor is unknown.
         presentRequest.flipProtectionWindowUs =
             m_TimingController->parameters().nativeFlipProtection != 0 &&
-                m_CanLatchPresentation && hadPriorSubmission &&
+                m_CanLatchPresentation &&
                 !decision.latchedPresentation ?
             m_TimingController->displayPeriodUs() : 0;
         telemetry.presentStartUs = LiGetMicroseconds();

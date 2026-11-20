@@ -2,6 +2,7 @@
 #include <initguid.h>
 
 #include "d3d11va.h"
+#include "d3d11presentpolicy.h"
 #include "d3d11bindpolicy.h"
 #include "d3d11fencewait.h"
 #include "dxutil.h"
@@ -721,11 +722,13 @@ bool D3D11VARenderer::initialize(PDECODER_PARAMETERS params)
     HRESULT hr;
 
     m_DecoderParams = *params;
-    // The composition API supplies display events, but it does not implement
-    // the controller's per-frame tearing/synchronized presentation choice.
-    // Keep it available for capture comparisons without replacing DXGI VRR.
-    m_CompositionRequested = params->enableVrr &&
-        qgetenv("MOONLIGHT_VRR_COMPOSITION") == "1";
+    // Qualified VRR playback uses waitable DXGI queue admission by default.
+    // Composition is an explicit environment override, captured at setup.
+    m_CompositionRequested = DxgiWaitable::compositionRequested(
+        params->enableVrr, qgetenv("MOONLIGHT_VRR_COMPOSITION").constData());
+    const bool waitableRequested = DxgiWaitable::requested(
+        params->enableVrr, params->enableVsync, params->testOnly, m_CompositionRequested) &&
+        qgetenv("MOONLIGHT_VRR_DXGI_WAITABLE") != "0";
 
     if (qgetenv("D3D11VA_ENABLED") == "0") {
         SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
@@ -860,27 +863,45 @@ bool D3D11VARenderer::initialize(PDECODER_PARAMETERS params)
 
     // Always use windowed or borderless windowed mode.. SDL does mode-setting for us in
     // full-screen exclusive mode (SDL_WINDOW_FULLSCREEN), so this actually works out okay.
-    ComPtr<IDXGISwapChain1> swapChain;
-    hr = m_Factory->CreateSwapChainForHwnd(m_RenderDevice.Get(),
-                                           info.info.win.window,
-                                           &swapChainDesc,
-                                           nullptr,
-                                           nullptr,
-                                           &swapChain);
-
-    if (FAILED(hr)) {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
-                     "IDXGIFactory::CreateSwapChainForHwnd() failed: %x",
-                     hr);
-        return false;
+    // Waitable creation is confined to qualified VRR playback; probes, fixed
+    // pacing and the explicit composition path retain an ordinary swapchain.
+    m_DxgiWaitableActive = waitableRequested &&
+        m_VrrFallbackReason == VrrFallbackReason::NoFallback;
+    for (;;) {
+        if (m_DxgiWaitableActive)
+            swapChainDesc.Flags |= DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        else
+            swapChainDesc.Flags &= ~DXGI_SWAP_CHAIN_FLAG_FRAME_LATENCY_WAITABLE_OBJECT;
+        ComPtr<IDXGISwapChain1> swapChain;
+        hr = m_Factory->CreateSwapChainForHwnd(m_RenderDevice.Get(),
+            info.info.win.window, &swapChainDesc, nullptr, nullptr, &swapChain);
+        if (SUCCEEDED(hr)) hr = swapChain.As(&m_SwapChain);
+        if (SUCCEEDED(hr) && m_DxgiWaitableActive) {
+            hr = m_SwapChain->SetMaximumFrameLatency(DxgiWaitable::MaximumFrameLatency);
+            if (SUCCEEDED(hr)) {
+                m_DxgiFrameLatencyHandle.Attach(m_SwapChain->GetFrameLatencyWaitableObject());
+                if (!m_DxgiFrameLatencyHandle.IsValid()) hr = E_FAIL;
+            }
+        }
+        if (SUCCEEDED(hr)) break;
+        if (!m_DxgiWaitableActive) {
+            SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "DXGI swapchain initialization failed: %x", hr);
+            return false;
+        }
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+            "DXGI waitable pacing unavailable (%x); using normal DXGI pacing", hr);
+        m_DxgiWaitableActive = false;
+        m_DxgiFrameLatencyHandle.Close();
+        m_SwapChain.Reset();
+        swapChain.Reset();
+        // No swapchain-dependent resources exist yet. Flush deferred D3D11
+        // destruction before creating another flip chain for the same HWND.
+        m_RenderDeviceContext->Flush();
     }
-
-    hr = swapChain.As(&m_SwapChain);
-    if (FAILED(hr)) {
-        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION,
-                     "IDXGISwapChain::QueryInterface(IDXGISwapChain4) failed: %x",
-                     hr);
-        return false;
+    if (waitableRequested) {
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
+            "DXGI queue admission: waitable=%d, maximum frame latency=%u",
+            m_DxgiWaitableActive, m_DxgiWaitableActive ? DxgiWaitable::MaximumFrameLatency : 0);
     }
 
     // Disable Alt+Enter, PrintScreen, and window message snooping. This makes
@@ -898,6 +919,13 @@ bool D3D11VARenderer::initialize(PDECODER_PARAMETERS params)
     // descriptor. Driver/runtime normalization and fullscreen state are part
     // of the capability evidence and must be settled before VRR starts.
     refreshVrrDisplayState();
+    if (m_DxgiWaitableActive && m_VrrFallbackReason != VrrFallbackReason::NoFallback) {
+        // The actual descriptor/output can reject VRR after creation. Preserve
+        // fixed-path queue behavior even though the creation flag is immutable.
+        if (FAILED(m_SwapChain->SetMaximumFrameLatency(3))) return false;
+        m_DxgiWaitableActive = false;
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "DXGI waitable pacing disabled: output did not qualify for VRR");
+    }
 
     if (m_CompositionRequested &&
             m_VrrFallbackReason == VrrFallbackReason::NoFallback && m_VrrDisplayTiming.pathValid) {
@@ -1741,6 +1769,7 @@ bool D3D11VARenderer::createOverlayVertexBuffer(Overlay::OverlayType type, int w
 
 bool D3D11VARenderer::notifyWindowChanged(PWINDOW_STATE_CHANGE_INFO stateInfo)
 {
+    interruptFrameWait(false);
     if (stateInfo->stateChangeFlags & WINDOW_STATE_CHANGE_DISPLAY) {
         if (m_CompositionPresenter.active()) {
             // Recreate the manager for the new output. Its statistics identity
@@ -2146,8 +2175,6 @@ void D3D11VARenderer::initializeVrrPresentationState(SDL_Window* window,
     const char* syncFlipsEnv = SDL_getenv("MOONLIGHT_VRR_SYNC_FLIPS");
     m_VrrSyncFlips = syncFlipsEnv != nullptr &&
         syncFlipsEnv[0] == '1' && syncFlipsEnv[1] == '\0';
-    m_VrrRasterGuardDisabled = false;
-    m_VrrRasterGuardTimeouts = 0;
     SDL_SysWMinfo windowInfo;
     SDL_VERSION(&windowInfo.version);
     if (window != nullptr &&
@@ -2819,7 +2846,9 @@ HRESULT D3D11VARenderer::presentPreparedFrame(
     if (m_CompositionPresenter.active()) {
         return m_CompositionPresenter.present(m_CompositionPresentId);
     }
-    return parameters.present(*m_SwapChain.Get());
+    const HRESULT result = parameters.present(*m_SwapChain.Get());
+    if (m_DxgiWaitableActive) m_DxgiAdmission.presented();
+    return result;
 }
 
 UINT D3D11VARenderer::legacyPresentFlags() const
@@ -2865,11 +2894,38 @@ VrrPrepareResult D3D11VARenderer::prepareFrame(AVFrame* frame,
         return result;
     }
 
+    const auto admissionEpoch = m_DxgiAdmission.epoch();
+    if (m_DxgiWaitableActive) {
+        const auto admitted = m_DxgiAdmission.acquire(admissionEpoch,
+            [] { return LiGetMicroseconds(); }, [this](unsigned timeoutMs) {
+                const auto result = WaitForSingleObjectEx(m_DxgiFrameLatencyHandle.Get(), timeoutMs, FALSE);
+                return result == WAIT_OBJECT_0 ? DxgiWaitable::Wake::Signalled :
+                    result == WAIT_TIMEOUT ? DxgiWaitable::Wake::Timeout : DxgiWaitable::Wake::Failed;
+            });
+        if (admitted != DxgiWaitable::Status::Admitted) {
+            if (admitted == DxgiWaitable::Status::Failed) queueRenderDeviceReset();
+            if (admitted == DxgiWaitable::Status::Timeout) {
+                const auto now = LiGetMicroseconds();
+                if (m_DxgiWaitWarningUs == 0 || now - m_DxgiWaitWarningUs >= 1000000) {
+                    SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                        "DXGI queue admission timed out; skipping frame without rendering");
+                    m_DxgiWaitWarningUs = now;
+                }
+            }
+            return result;
+        }
+    }
+
     // Serialize rendering preparation with swap-chain state (and with decode
     // on a shared device). With separate devices, renderVideo() takes FFmpeg's
     // lock only around its own decode-context fence calls.
     lockPresentation();
     m_VrrPresentationLocked = true;
+
+    if (m_DxgiWaitableActive && m_DxgiAdmission.interrupted(admissionEpoch)) {
+        releasePreparedVrrFrame();
+        return result;
+    }
 
     // Display-state changes share this lock with preparation through Present.
     // Check eligibility only after taking it so a UI callback cannot replace
@@ -3050,113 +3106,8 @@ VrrPresentFeedback D3D11VARenderer::presentAdaptive(
         return feedback;
     }
 
-    // Native flip protection. The controller anchors a tearing present's flip
-    // at its call, but DXGI can take several milliseconds to flip it, so a
-    // latched successor reaches scanout later than anchored and this tearing
-    // present would land inside that scanout. Ask DXGI instead: if the
-    // predecessor is not on screen yet, or its refresh began less than the
-    // window ago, latch. The flip queue then shows this frame at the first
-    // untorn refresh, and a panel already idle in its VRR blank flips a
-    // latched present at once, so an unneeded latch costs almost nothing.
-    //
-    // DXGI's refresh time for a tearing predecessor is often credited to a
-    // refresh that began before its flip, so that check alone let a flip land
-    // inside the previous scanout. Where the scanout state can be read, wait
-    // for it instead: with nothing queued ahead and the panel in its
-    // (VRR-extended) vertical blank, a tearing flip cannot tear. The wait ends
-    // where a latched present would have flipped anyway, without depending on
-    // how a given driver implements sync-interval presents. Latch only if the
-    // blank does not arrive within two display periods.
-    //
-    // MOONLIGHT_VRR_SYNC_FLIPS=1 skips all of that and synchronizes every flip,
-    // as Linux's Mailbox/FIFO presentation does, reporting it as a protection
-    // latch so the controller anchors the flip queue. It is opt-in: on the
-    // 890M, all-synchronized sessions sometimes took a slow flip path (Present
-    // to screen p50 6-10 ms instead of ~1 ms), blocking Present calls and
-    // juddering far worse than the occasional tear it avoided.
-    bool latchedPresentation = request.latchedPresentation;
-    if (!latchedPresentation && m_VrrSyncFlips) {
-        latchedPresentation = true;
-        feedback.flipProtectionLatched = true;
-    }
-    else if (!latchedPresentation && request.flipProtectionWindowUs != 0 &&
-            m_VrrPriorPresentCountValid) {
-        feedback.flipProtectionChecked = true;
-        feedback.flipProtectionQueryStartUs = LiGetMicroseconds();
-        const auto predecessorPending = [&](HRESULT& result,
-                                            DXGI_FRAME_STATISTICS& stats) {
-            stats = {};
-            result = m_SwapChain->GetFrameStatistics(&stats);
-            feedback.flipProtectionQueryResult = static_cast<int64_t>(result);
-            // A failed query (for example FRAME_STATISTICS_DISJOINT after a
-            // mode change) proves nothing and keeps the planned mode.
-            const bool pending = result == S_OK &&
-                stats.PresentCount < m_VrrPriorPresentCount;
-            feedback.flipProtectionPending |= pending;
-            return pending;
-        };
-        HRESULT guardResult = S_OK;
-        DXGI_FRAME_STATISTICS guardStats = {};
-        bool rasterDecided = false;
-        if (m_VrrRasterSourceValid && !m_VrrRasterGuardDisabled) {
-            const uint64_t limitUs = feedback.flipProtectionQueryStartUs +
-                2 * request.flipProtectionWindowUs;
-            for (;;) {
-                const bool pending = predecessorPending(guardResult, guardStats);
-                const VrrNativeRasterSample raster = queryVrrRaster();
-                if (!raster.queryResultValid || raster.queryResult != 0) {
-                    break;
-                }
-                rasterDecided = true;
-                if (!pending && raster.inVerticalBlank) {
-                    m_VrrRasterGuardTimeouts = 0;
-                    break;
-                }
-                if (LiGetMicroseconds() >= limitUs) {
-                    latchedPresentation = true;
-                    // A scanout never lasts two periods. A driver whose raster
-                    // does not report the VRR blank would make every frame
-                    // wait; fall back to the frame-statistics check instead.
-                    if (++m_VrrRasterGuardTimeouts >= 3) {
-                        m_VrrRasterGuardDisabled = true;
-                        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
-                                    "VRR flip protection: the display raster never reported a vertical blank; using frame statistics instead");
-                    }
-                    break;
-                }
-                std::this_thread::yield();
-            }
-        }
-        if (!rasterDecided) {
-            uint64_t refreshUs = 0;
-            uint64_t qpcFrequency = 0;
-            if (predecessorPending(guardResult, guardStats)) {
-                latchedPresentation = true;
-            }
-            else if (guardResult == S_OK &&
-                     translateVrrSyncQpcTime(guardStats.SyncQPCTime,
-                                             refreshUs, qpcFrequency)) {
-                feedback.flipProtectionReferenceUs = refreshUs;
-                const uint64_t nowUs = LiGetMicroseconds();
-                latchedPresentation =
-                    nowUs - refreshUs < request.flipProtectionWindowUs ||
-                    nowUs < refreshUs;
-            }
-        }
-        feedback.flipProtectionQueryEndUs = LiGetMicroseconds();
-        feedback.flipProtectionLatched = latchedPresentation;
-    }
-
-    // The risk decision is per frame. Sync interval 1 protects risky frames;
-    // other frames retain interval-zero replacement semantics. Active DXGI
-    // VRR always permits tearing for those adaptive submissions.
-    const auto presentParameters = DxgiPresentParameters::adaptive(
-        latchedPresentation, DXGI_PRESENT_ALLOW_TEARING);
     feedback.nativeBackendValid = true;
     feedback.nativeBackend = VrrNativePresentationBackend::Dxgi;
-    feedback.nativePresentParametersValid = true;
-    feedback.nativePresentSyncInterval = presentParameters.syncInterval;
-    feedback.nativePresentFlags = presentParameters.flags;
     feedback.nativeVrrStateValid = true;
     feedback.nativeTearingSupported = m_VrrTearingSupported;
     feedback.nativeBorderlessFlipModel = m_VrrBorderlessFlipModel;
@@ -3270,6 +3221,55 @@ VrrPresentFeedback D3D11VARenderer::presentAdaptive(
             m_VrrRasterSourceValid) {
         feedback.nativeRasterBeforePresent = sampleVrrRaster();
     }
+    // Decide after metadata and optional diagnostics, immediately before the
+    // native call. A completed present may still be actively scanning out;
+    // neither missing statistics nor a CPU spacing floor proves blank.
+    // Never spin for blank or disable this guard after observation failures.
+    const bool latchedPresentation = D3D11PresentPolicy::latch(
+        request.latchedPresentation, m_VrrSyncFlips, request.flipProtectionWindowUs,
+        [&]() -> D3D11PresentPolicy::FlipObservation {
+            D3D11PresentPolicy::FlipObservation observation;
+            feedback.flipProtectionChecked = true;
+            feedback.flipProtectionQueryStartUs = LiGetMicroseconds();
+            observation.predecessorKnown = m_VrrPriorPresentCountValid;
+            DXGI_FRAME_STATISTICS stats = {};
+            const HRESULT result = m_SwapChain->GetFrameStatistics(&stats);
+            feedback.flipProtectionQueryResult = static_cast<int64_t>(result);
+            observation.statisticsValid = observation.predecessorKnown && result == S_OK &&
+                stats.PresentCount <= m_VrrPriorPresentCount;
+            observation.pending = observation.predecessorKnown && result == S_OK &&
+                stats.PresentCount < m_VrrPriorPresentCount;
+            feedback.flipProtectionPending = observation.pending;
+            // A handle opened by GDI name is insufficient on cloned or
+            // ambiguous outputs. Qualify the current physical path before
+            // allowing its raster to authorize adaptive presentation.
+            if (observation.statisticsValid && !observation.pending &&
+                    feedback.nativeVblankVirtualizationDisabled &&
+                    m_VrrSameGpuOutput && m_VrrDisplayTiming.pathValid &&
+                    m_VrrDisplayTiming.targetAvailable && m_VrrDisplayTiming.signalValid &&
+                    m_VrrRenderAdapterLuidValid &&
+                    m_VrrDisplayTiming.sourceAdapterLuid == m_VrrRenderAdapterLuid &&
+                    m_VrrDisplayTiming.sourceId == m_VrrRasterVidPnSourceId &&
+                    m_VrrRasterMonitor != nullptr &&
+                    MonitorFromWindow(m_VrrWindowHandle, MONITOR_DEFAULTTONULL) == m_VrrRasterMonitor) {
+                const VrrNativeRasterSample raster = queryVrrRaster();
+                feedback.nativeRasterBeforePresent = raster;
+                observation.rasterValid = raster.queryResultValid && raster.queryResult == 0;
+                observation.inVerticalBlank = raster.inVerticalBlank;
+                observation.rasterQueryStartUs = raster.queryStartUs;
+                observation.rasterQueryEndUs = raster.queryEndUs;
+            }
+            feedback.flipProtectionQueryEndUs = LiGetMicroseconds();
+            return observation;
+        }, [] { return LiGetMicroseconds(); });
+    feedback.flipProtectionLatched = !request.latchedPresentation && latchedPresentation;
+    // Synchronize unknown or risky observations. A fresh blank is only an
+    // adaptive risk filter; it cannot reserve a later asynchronous flip.
+    const auto presentParameters = DxgiPresentParameters::adaptive(
+        latchedPresentation, DXGI_PRESENT_ALLOW_TEARING);
+    feedback.nativePresentParametersValid = true;
+    feedback.nativePresentSyncInterval = presentParameters.syncInterval;
+    feedback.nativePresentFlags = presentParameters.flags;
     const uint64_t submissionTimeUs = LiGetMicroseconds();
     HRESULT hr = presentPreparedFrame(presentParameters);
     const uint64_t nativePresentEndUs = LiGetMicroseconds();
@@ -3450,6 +3450,14 @@ bool D3D11VARenderer::restoreFixedPresentation(VrrFallbackReason reason)
         }
         m_SwapChainColorTrc = AVCOL_TRC_UNSPECIFIED;
     }
+    // A failed worker startup falls back to the legacy Present-throttled path.
+    // The creation flag must survive ResizeBuffers; simply stop CPU admission
+    // waits and restore the ordinary queue limit on this still-valid chain.
+    if (m_DxgiWaitableActive) {
+        if (FAILED(m_SwapChain->SetMaximumFrameLatency(3))) return false;
+        m_DxgiWaitableActive = false;
+        SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION, "DXGI waitable pacing disabled for fixed presentation fallback");
+    }
     m_VrrSuspended = false;
     m_DecoderParams.enableVrr = false;
     m_VrrFallbackReason = reason == VrrFallbackReason::NoFallback ?
@@ -3500,6 +3508,7 @@ void D3D11VARenderer::refreshVrrDisplayTiming()
         m_VrrRasterOpenResult = static_cast<int64_t>(openResult);
         if (openResult == 0) {
             m_VrrRasterSourceValid = true;
+            m_VrrRasterMonitor = monitor;
             m_VrrRasterAdapter = openAdapter.hAdapter;
             m_VrrRasterVidPnSourceId = openAdapter.VidPnSourceId;
         }
@@ -3658,6 +3667,7 @@ void D3D11VARenderer::closeVrrRasterSource()
     m_VrrRasterOpenResultValid = false;
     m_VrrRasterOpenResult = 0;
     m_VrrRasterSourceValid = false;
+    m_VrrRasterMonitor = nullptr;
     m_VrrRasterAdapter = 0;
     m_VrrRasterVidPnSourceId = 0;
 }
@@ -4086,11 +4096,10 @@ QString D3D11VARenderer::getCalibrationIdentity()
     if (!m_RenderDevice || FAILED(m_RenderDevice.As(&device)) ||
         FAILED(device->GetAdapter(&adapter)) || FAILED(adapter->GetDesc(&desc)) ||
         FAILED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver))) return {};
-    // Retain the historical enabled-policy identity so existing calibration
-    // from the former default setting remains applicable.
-    return QString("D3D11|%1|%2|%3|%4|%5|%6|%7|allow-tearing=%8")
+    return QString("D3D11|%1|%2|%3|%4|%5|%6|%7|allow-tearing=1|flip-guard=2|waitable=%8")
         .arg(desc.VendorId).arg(desc.DeviceId).arg(desc.SubSysId).arg(desc.Revision)
         .arg(driver.QuadPart).arg(m_DecodeDevice == m_RenderDevice)
         .arg(m_CompositionPresenter.active() ? "composition" : "dxgi")
-        .arg(1);
+        .arg(1) +
+        (m_DxgiWaitableActive ? QStringLiteral("|waitable=2") : QStringLiteral("|dxgi-guard=2"));
 }

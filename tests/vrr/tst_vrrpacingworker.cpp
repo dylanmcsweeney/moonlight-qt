@@ -164,6 +164,8 @@ public:
     std::atomic_uint waits { 0 };
     bool automaticCompletion = true;
     bool stopped = false;
+    std::atomic_uint frameWaitInterrupts { 0 };
+    std::atomic_bool frameWaitStopping { false };
 
     std::shared_ptr<VrrPreparedFrame> queueFramePreparation(AVFrame* input, uint64_t) override
     {
@@ -184,6 +186,11 @@ public:
         return prepareFrame(input, boundary, request);
     }
     void stopFramePreparation() override { stopped = true; }
+    void interruptFrameWait(bool stopping) override
+    {
+        if (stopping) frameWaitStopping.store(true);
+        ++frameWaitInterrupts;
+    }
 };
 
 class RendererContextProbe : public IFFmpegRenderer {
@@ -200,6 +207,7 @@ public:
         std::lock_guard<std::mutex> lock(mutex);
         cleanupThread = std::this_thread::get_id();
         preparationStoppedAtCleanup = m_Presenter.stopped;
+        frameWaitInterruptedAtCleanup = m_Presenter.frameWaitStopping.load();
         ++cleanupCount;
     }
 
@@ -207,6 +215,7 @@ public:
     std::mutex mutex;
     std::thread::id cleanupThread;
     bool preparationStoppedAtCleanup = false;
+    bool frameWaitInterruptedAtCleanup = false;
     unsigned cleanupCount = 0;
 };
 
@@ -219,6 +228,11 @@ void testVrrRendererContextCleanupRunsOnWorker()
     {
         VrrPacingWorker worker(&backend, enabledConfig(), &telemetry, &renderer);
         expect(worker.start(), "VRR worker with a renderer context must start");
+        WINDOW_STATE_CHANGE_INFO change {};
+        change.stateChangeFlags = WINDOW_STATE_CHANGE_MINIMIZED;
+        worker.notifyWindowChanged(&change);
+        expect(backend.frameWaitInterrupts == 1 && !backend.frameWaitStopping,
+               "a window change must interrupt queue admission without stopping it permanently");
     }
 
     std::lock_guard<std::mutex> lock(renderer.mutex);
@@ -228,6 +242,8 @@ void testVrrRendererContextCleanupRunsOnWorker()
            "VRR shutdown must clean the renderer context on its owning worker");
     expect(renderer.preparationStoppedAtCleanup,
            "VRR shutdown must stop asynchronous frame preparation before context cleanup");
+    expect(renderer.frameWaitInterruptedAtCleanup && backend.frameWaitInterrupts == 2,
+           "VRR shutdown must interrupt queue admission before renderer cleanup");
 }
 
 void testPreparedFramesOverlapAndTrace()
@@ -452,6 +468,8 @@ void testPresentationRequestSelectedBeforePreparation()
                        presented[0].latchedPresentation == prepared[0].latchedPresentation &&
                        presented[0].collectDiagnostics == prepared[0].collectDiagnostics,
                        "preparation and presentation must receive the same mode after a delay");
+                expect(presented.size() == 1 && presented[0].flipProtectionWindowUs != 0,
+                       "the first adaptive flip must request protection before a predecessor is known");
                 expect(waitFor([&telemetry] { return telemetryStats(telemetry).vrrPrepareLateFrames != 0; }),
                        "swapchain preparation delays must remain accounted for in timing telemetry");
                 expect(telemetryStats(telemetry).vrrCadenceIntervals == 0 &&

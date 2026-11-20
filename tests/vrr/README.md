@@ -1,4 +1,5 @@
 # VRR deterministic tests
+With the 7.1.1.6 controller, use `tst_vrrbufferregressions`, `tst_inputgoalintegration` and `run_trace_contracts.py` to check the current policy and exact readiness replays. The older scenarios below remain as historical comparisons. For the associated model and binaries, use `codex/build-7.1.1.5`.
 
 User-facing Windows/Linux frame tracing and log export is documented in
 [VRR diagnostics](../../docs/vrr-diagnostics.md). `tst_vrrdiagnostics` covers

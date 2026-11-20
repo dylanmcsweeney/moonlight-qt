@@ -104,7 +104,7 @@ The two cumulative Windows test builds are recorded in the [versioned build inde
 
 ## 4. Color and renderer/dependency refresh
 
-- [ ] Review the coordinated color-range set (`2bea406f`, `a903c5ce`, `4570fba8`, `3f26217d`, `b2f0828d`, `c1623ff4`, `7cf8b46c`) with the supporting FFmpeg fix (`2e13ed99`).
+- [x] Integrated the coordinated color-range set (`2bea406f`, `a903c5ce`, `4570fba8`, `3f26217d`, `b2f0828d`, `c1623ff4`, `7cf8b46c`) with the supporting Windows FFmpeg fix (`2e13ed99`) in [7.1.1.7](releases/7.1.1.7.md).
 - [ ] Verify black/white levels, SDR/HDR, full/limited ranges, 8/10-bit and supported 4:2:0/4:4:4 combinations on the relevant renderers. Preserve PyroWave's format handling.
 - [x] Review CUDA NV12-only format rejection and unbound-texture guards (`aa54ba2a`, `a6276aa8`). Applied in `03e045e7`; fallback selection source-reviewed. Actual CUDA fallback remains a hardware test.
 - [ ] Review libplacebo missing-swapchain/decode-queue error handling (`ac296864`) and internally synchronized queues (`3fead131`) against Nonary's rendering and the selected libplacebo version. Error handling is applied in `03e045e7`; internally synchronized queues remain deferred with the dependency refresh.
@@ -191,14 +191,14 @@ Grouped review inventory, not a claim that every unmarked commit should be cherr
 
 ### Color-range / FFmpeg bundle
 
-- [ ] [`2bea406f`](https://github.com/moonlight-stream/moonlight-qt/commit/2bea406f) — Guess frame color metadata if left unspecified
-- [ ] [`a903c5ce`](https://github.com/moonlight-stream/moonlight-qt/commit/a903c5ce) — Explicitly request limited range for renderers that require it
-- [ ] [`4570fba8`](https://github.com/moonlight-stream/moonlight-qt/commit/4570fba8) — Add full range handling to SdlRenderer
-- [ ] [`3f26217d`](https://github.com/moonlight-stream/moonlight-qt/commit/3f26217d) — Select color range based on plane COLOR_RANGE property values
-- [ ] [`b2f0828d`](https://github.com/moonlight-stream/moonlight-qt/commit/b2f0828d) — Use requested color range as a fallback in isFrameFullRange()
-- [ ] [`c1623ff4`](https://github.com/moonlight-stream/moonlight-qt/commit/c1623ff4) — Switch the default renderer color range to full
-- [ ] [`7cf8b46c`](https://github.com/moonlight-stream/moonlight-qt/commit/7cf8b46c) — Pass the correct renderer to EGLImageFactory
-- [ ] [`2e13ed99`](https://github.com/moonlight-stream/moonlight-qt/commit/2e13ed99) — Update FFmpeg to fix 8-bit D3D11VA full range decoding
+- [x] [`2bea406f`](https://github.com/moonlight-stream/moonlight-qt/commit/2bea406f) — Guess frame color metadata if left unspecified
+- [x] [`a903c5ce`](https://github.com/moonlight-stream/moonlight-qt/commit/a903c5ce) — Explicitly request limited range for renderers that require it
+- [x] [`4570fba8`](https://github.com/moonlight-stream/moonlight-qt/commit/4570fba8) — Add full range handling to SdlRenderer
+- [x] [`3f26217d`](https://github.com/moonlight-stream/moonlight-qt/commit/3f26217d) — Select color range based on plane COLOR_RANGE property values
+- [x] [`b2f0828d`](https://github.com/moonlight-stream/moonlight-qt/commit/b2f0828d) — Use requested color range as a fallback in isFrameFullRange()
+- [x] [`c1623ff4`](https://github.com/moonlight-stream/moonlight-qt/commit/c1623ff4) — Switch the default renderer color range to full
+- [x] [`7cf8b46c`](https://github.com/moonlight-stream/moonlight-qt/commit/7cf8b46c) — Pass the correct renderer to EGLImageFactory
+- [x] [`2e13ed99`](https://github.com/moonlight-stream/moonlight-qt/commit/2e13ed99) — Update FFmpeg to fix 8-bit D3D11VA full range decoding
 
 ### Streaming core; use fork-compatible sync
 

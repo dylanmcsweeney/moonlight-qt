@@ -25,3 +25,4 @@ Artifact manifests are added after successful MSI assembly. Remaining integratio
 - [7.1.1.4](releases/7.1.1.4.md) updates Windows PyroWave decoder compatibility, calibration, and loss warnings.
 - [7.1.1.5](releases/7.1.1.5.md) updates Windows D3D11 VRR queue admission and flip protection.
 - [7.1.1.6](releases/7.1.1.6.md) updates adaptive VRR buffering and D3D11VA decode timing.
+- [7.1.1.7](releases/7.1.1.7.md) updates renderer color-range handling and the matching Windows media libraries.

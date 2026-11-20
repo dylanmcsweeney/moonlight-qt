@@ -1,6 +1,6 @@
 # Moonlight update TODO
 
-Last reviewed: November 19, 2026. This is a review and integration queue, not approval to apply every listed commit unchanged.
+Last reviewed: November 20, 2026. This is a review and integration queue, not approval to apply every listed commit unchanged.
 
 The two cumulative Windows test builds are recorded in the [versioned build index](versioned-test-builds.md).
 
@@ -92,7 +92,7 @@ The two cumulative Windows test builds are recorded in the [versioned build inde
 
 - [ ] Review Nonary's full post-VRR18 difference to the pinned endpoint, checking for fixes already represented locally before selecting the integration boundary.
 - [ ] Review PyroWave calibration quality, bandwidth/FEC budgeting, loss/shimmering behavior, UDP completion reporting and D3D11 import fixes as related changes with their tests. [7.1.1.4](releases/7.1.1.4.md) addresses D3D11 import checks, packet-loss warnings, device bitrate selection and wire-budget accounting in the existing calibration flow. UDP probing, measured send pacing and associated UI remain open.
-- [ ] Review the newer Windows native timing/waitable-DXGI behavior and the VRR buffer/goal-solver revisions as a subsystem. Include subsequent smoothing/recovery/accounting fixes through daily.200 rather than isolating an early redesign commit.
+- [ ] Review the newer Windows native timing/waitable-DXGI behavior and the VRR buffer/goal-solver revisions as a subsystem. [7.1.1.5](releases/7.1.1.5.md) integrates the Windows DXGI queue admission and native flip guard. The adaptive buffer solver still needs its related smoothing, recovery and accounting fixes through daily.200.
 - [x] Review dialog controller-focus and dialog-first Back/Escape handling (`d0b9edb9`, `f1bd296e`), preserving our custom dialogs and settings-access checks. Adapted in `03e045e7`; Basic and Material regression suites passed.
 - [x] Review nonfatal host warnings (`3ae5f3b0`, `d54e6c04`). Applied in `58ae53b9` for 7.1.1.1; parser/overlay tests and independent review passed. These improve diagnostics and do not repair host display topology.
 - [x] Review paired-host sleep actions (`696afb07`) as an optional user-visible feature, including confirmation/capability behavior. Applied in `1b13be23` for 7.1.1.1; loopback TLS and real-QML tests passed, with live sleep/wake remaining interactive validation.

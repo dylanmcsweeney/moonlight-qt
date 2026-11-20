@@ -23,3 +23,4 @@ Artifact manifests are added after successful MSI assembly. Remaining integratio
 
 - [7.1.1.3](releases/7.1.1.3.md) corrects the stale GUI version in the second installer. [Artifact manifest](releases/manifests/7.1.1.3.json).
 - [7.1.1.4](releases/7.1.1.4.md) updates Windows PyroWave decoder compatibility, calibration, and loss warnings.
+- [7.1.1.5](releases/7.1.1.5.md) updates Windows D3D11 VRR queue admission and flip protection.

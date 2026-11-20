@@ -20,7 +20,6 @@
 
 #include <cwchar>
 #include <limits>
-#include <thread>
 
 using Microsoft::WRL::ComPtr;
 
@@ -4096,10 +4095,11 @@ QString D3D11VARenderer::getCalibrationIdentity()
     if (!m_RenderDevice || FAILED(m_RenderDevice.As(&device)) ||
         FAILED(device->GetAdapter(&adapter)) || FAILED(adapter->GetDesc(&desc)) ||
         FAILED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &driver))) return {};
-    return QString("D3D11|%1|%2|%3|%4|%5|%6|%7|allow-tearing=1|flip-guard=2|waitable=%8")
+    const bool composition = m_CompositionPresenter.active();
+    const auto identity = QString("D3D11|%1|%2|%3|%4|%5|%6|%7|allow-tearing=1")
         .arg(desc.VendorId).arg(desc.DeviceId).arg(desc.SubSysId).arg(desc.Revision)
         .arg(driver.QuadPart).arg(m_DecodeDevice == m_RenderDevice)
-        .arg(m_CompositionPresenter.active() ? "composition" : "dxgi")
-        .arg(1) +
-        (m_DxgiWaitableActive ? QStringLiteral("|waitable=2") : QStringLiteral("|dxgi-guard=2"));
+        .arg(composition ? "composition" : "dxgi");
+    return composition ? identity : identity + QStringLiteral("|flip-guard=2|waitable=%1")
+        .arg(m_DxgiWaitableActive ? DxgiWaitable::MaximumFrameLatency : 0);
 }

@@ -1,5 +1,6 @@
 #include <Limelight.h>
 #include "ffmpeg.h"
+#include "framecolor.h"
 #include "performancestats.h"
 #include "utils.h"
 #include "streaming/session.h"
@@ -2851,6 +2852,13 @@ void FFmpegVideoDecoder::decoderThreadProc()
                             av_frame_apply_cropping(frame, 0);
                         }
                     }
+
+                    // Some hardware decoders omit the stream's color metadata.
+                    const auto* session = Session::get();
+                    completeFrameColorMetadata(*frame,
+                        session ? session->streamColorRange() : getDecoderColorRange(),
+                        session ? session->streamColorSpace() : getDecoderColorspace(),
+                        LiGetCurrentHostDisplayHdrMode());
 
                     // Reset failed decodes count if we reached this far
                     m_ConsecutiveFailedDecodes = 0;

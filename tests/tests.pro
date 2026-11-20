@@ -13,6 +13,8 @@ keyboard.file = keyboard/keyboard.pro
 SUBDIRS += streamprofiles startup bitstream backendreliability lifecyclebatch3 corecompat keyboard
 
 contains(CONFIG, tests) {
+    framecolor.file = $$PWD/framecolor/framecolor.pro
+    SUBDIRS += framecolor
     powerActions.file = $$PWD/power/poweractions.pro
     powerActionView.file = $$PWD/power/poweractionview.pro
     SUBDIRS += powerActions powerActionView

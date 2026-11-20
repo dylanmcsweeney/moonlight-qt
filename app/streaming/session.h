@@ -136,6 +136,8 @@ public:
         return m_StreamConfig.colorRange;
     }
 
+    int streamColorSpace() const { return m_StreamConfig.colorSpace; }
+
     QString vrrCalibrationContext() const;
 
     void flushWindowEvents();

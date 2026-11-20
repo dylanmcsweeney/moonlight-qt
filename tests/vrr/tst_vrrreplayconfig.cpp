@@ -12,12 +12,21 @@ class VrrReplayConfigTest : public QObject
 
 private slots:
     void defaultsRoundTrip();
+    void productionPolicyValidation();
+    void customToleranceRoundTrip();
+    void inputPercentileToleranceRoundTrip();
     void initialCalibrationPolicyRoundTrip();
+    void preparationPredictionLeadRoundTrip();
+    void goalSolverRoundTrip();
+    void intrinsicProducerClockRoundTrip();
+    void queuedRecoveryFloorRoundTrip();
     void windowedSmoothingPolicyRoundTrip();
     void judderReservePolicyRoundTrip();
     void offsetRecoveryPolicyRoundTrip();
     void nativeHitchPolicyRoundTrip();
     void displayEventPolicyRoundTrip();
+    void nativeSynchronizationRoundTrip();
+    void nativeSchedulingRoundTrip();
     void submissionEstimatePolicyRoundTrip();
     void predictionOnlyPolicyRoundTrip();
     void rateProtectionPolicyRoundTrip();
@@ -38,6 +47,8 @@ private slots:
     void gpuReadyOperationAudit();
     void gpuReadyStageTimingAudit();
     void presenterSubmissionAudit();
+    void nativeSchedulingAudit();
+    void nativeTargetClockAudit();
     void spacingCorrectionAudit();
     void spacingLifecycleTimingAudit();
     void postPresentQueryTimingAudit();
@@ -49,7 +60,28 @@ private slots:
     void rationalDisplayTiming();
     void busyWorkerReadinessFloor();
     void decodeReadinessOrder();
+    void recordedWorkerQueueCapacity();
 };
+
+void VrrReplayConfigTest::nativeSchedulingRoundTrip()
+{
+    VrrTimingParameters parameters;
+    QCOMPARE(parameters.nativeScheduledPresentation, uint64_t(0));
+    const auto native = vrrTimingParametersForSession(VrrSessionConfig{}, true, true);
+    QCOMPARE(native.nativeScheduledPresentation, uint64_t(1));
+    QString error;
+    QVERIFY2(applyVrrReplayControllerSnapshot(vrrTimingParametersToJson(native),
+                                             parameters, error), qPrintable(error));
+    QCOMPARE(parameters.nativeScheduledPresentation, uint64_t(1));
+    auto historical = vrrTimingParametersToJson(native);
+    historical.remove("native_scheduled_presentation");
+    parameters = VrrTimingParameters{};
+    QVERIFY2(applyVrrReplayControllerSnapshot(historical, parameters, error), qPrintable(error));
+    QCOMPARE(parameters.nativeScheduledPresentation, uint64_t(0));
+    QVERIFY(!applyVrrReplayControllerSnapshot(
+        {{"native_scheduled_presentation", 2}}, parameters, error));
+    QCOMPARE(parameters.nativeScheduledPresentation, uint64_t(0));
+}
 
 void VrrReplayConfigTest::initialCalibrationPolicyRoundTrip()
 {
@@ -76,25 +108,52 @@ void VrrReplayConfigTest::initialCalibrationPolicyRoundTrip()
 void VrrReplayConfigTest::windowedSmoothingPolicyRoundTrip()
 {
     VrrTimingParameters parameters;
-    QCOMPARE(parameters.playoutSmoothingWindowedCadence, uint64_t(0));
+    QCOMPARE(parameters.smoothingMode, uint64_t(0));
     QCOMPARE(parameters.playoutSmoothingRecoveryUs, uint64_t(200000));
     QString error;
     auto production = vrrTimingParametersForSession(VrrSessionConfig{});
     QVERIFY2(applyVrrReplayControllerSnapshot(vrrTimingParametersToJson(production), parameters, error), qPrintable(error));
-    QCOMPARE(parameters.playoutSmoothingWindowedCadence, uint64_t(2));
+    QCOMPARE(parameters.smoothingMode, uint64_t(2));
     QCOMPARE(parameters.playoutSmoothingRecoveryUs, uint64_t(0));
+    QCOMPARE(parameters.playoutSmoothingMaxLagUs, uint64_t(6000));
+    QCOMPARE(parameters.playoutSmoothingReserveMaxUs, uint64_t(3000));
+    QCOMPARE(parameters.playoutSmoothingResetSlewUs, uint64_t(1000));
+    QCOMPARE(parameters.playoutSmoothingOwnMovement, uint64_t(1));
+    auto historicalMovement = vrrTimingParametersToJson(production);
+    historicalMovement.remove("playout_smoothing_own_movement");
+    VrrTimingParameters restored;
+    QVERIFY2(applyVrrReplayControllerSnapshot(historicalMovement, restored, error), qPrintable(error));
+    QCOMPARE(restored.playoutSmoothingOwnMovement, uint64_t(0));
+    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_smoothing_own_movement", 2}}, restored, error));
     QVERIFY(!applyVrrReplayControllerSnapshot(
-        {{"playout_smoothing_windowed_cadence", 3}}, parameters, error));
-    QCOMPARE(parameters.playoutSmoothingWindowedCadence, uint64_t(2));
+        {{"smoothing_mode", 8}}, parameters, error));
+    QCOMPARE(parameters.smoothingMode, uint64_t(2));
+    VrrSessionConfig absorbing;
+    absorbing.absorbMicrostutter = true;
+    QCOMPARE(vrrTimingParametersForSession(absorbing).playoutSmoothingOwnMovement, uint64_t(1));
+    QCOMPARE(vrrTimingParametersForSession(absorbing, true, true).playoutSmoothingOwnMovement, uint64_t(0));
+    VrrTimingParameters absorbed;
+    QVERIFY2(applyVrrReplayControllerSnapshot(
+        vrrTimingParametersToJson(vrrTimingParametersForSession(absorbing)), absorbed, error), qPrintable(error));
+    QCOMPARE(absorbed.smoothingMode, uint64_t(7));
+    QCOMPARE(absorbed.playoutSmoothingResetSlewUs, uint64_t(250));
+    QCOMPARE(absorbed.playoutSmoothingMaxLagUs, uint64_t(1000));
+    QCOMPARE(absorbed.playoutSmoothingReserveMaxUs, uint64_t(0));
+    QCOMPARE(absorbed.playoutSmoothingReservePercentilePerMille, uint64_t(0));
+    QCOMPARE(absorbed.playoutSmoothingAbsorbReserveUs, uint64_t(1000));
+    QVERIFY(!applyVrrReplayControllerSnapshot(
+        {{"playout_smoothing_recenter_per_mille", 1001}}, absorbed, error));
+    QVERIFY(!applyVrrReplayControllerSnapshot(
+        {{"playout_smoothing_max_lag_period_per_mille", 1001}}, absorbed, error));
     QVERIFY(!applyVrrReplayControllerSnapshot(
         {{"playout_smoothing_recovery_us", 1000001}}, parameters, error));
     QCOMPARE(parameters.playoutSmoothingRecoveryUs, production.playoutSmoothingRecoveryUs);
     auto historical = vrrTimingParametersToJson(production);
-    historical.remove("playout_smoothing_windowed_cadence");
+    historical.remove("smoothing_mode");
     historical.remove("playout_smoothing_recovery_us");
     parameters = VrrTimingParameters{};
     QVERIFY2(applyVrrReplayControllerSnapshot(historical, parameters, error), qPrintable(error));
-    QCOMPARE(parameters.playoutSmoothingWindowedCadence, uint64_t(0));
+    QCOMPARE(parameters.smoothingMode, uint64_t(0));
     QCOMPARE(parameters.playoutSmoothingRecoveryUs, uint64_t(200000));
 }
 
@@ -103,14 +162,29 @@ void VrrReplayConfigTest::judderReservePolicyRoundTrip()
     VrrTimingParameters parameters;
     QCOMPARE(parameters.playoutSmoothingReserveMaxUs, uint64_t(0));
     QCOMPARE(parameters.playoutSmoothingPeriodFeedbackPerMillion, uint64_t(0));
+    QCOMPARE(parameters.playoutSmoothingReadinessBound, uint64_t(0));
     QString error;
-    const auto production = vrrTimingParametersForSession(VrrSessionConfig{});
+    // Explicit revision-2 snapshot retains the historical reserve contract.
+    auto production = vrrTimingParametersForSession(VrrSessionConfig{});
+    production.playoutSmoothingReadinessBound = 1;
+    production.smoothingMode = 2;
+    production.playoutSmoothingMaxLagUs = 6000;
+    production.playoutSmoothingReserveMaxUs = 3000;
+    production.playoutSmoothingReserveToleranceUs = 500;
+    production.playoutSmoothingReservePercentilePerMille = 980;
+    production.playoutSmoothingReserveReleaseUsPerSecond = 500;
+    production.playoutSmoothingPeriodFeedbackPerMillion = 20000;
+    production.playoutSmoothingResetSlewUs = 1000;
     QVERIFY2(applyVrrReplayControllerSnapshot(vrrTimingParametersToJson(production), parameters, error), qPrintable(error));
     QCOMPARE(parameters.playoutSmoothingMaxLagUs, uint64_t(6000));
     QCOMPARE(parameters.playoutSmoothingReserveMaxUs, uint64_t(3000));
     QCOMPARE(parameters.playoutSmoothingReserveToleranceUs, uint64_t(500));
     QCOMPARE(parameters.playoutSmoothingReservePercentilePerMille, uint64_t(980));
     QCOMPARE(parameters.playoutSmoothingReserveReleaseUsPerSecond, uint64_t(500));
+    QCOMPARE(parameters.playoutSmoothingReadinessBound, uint64_t(1));
+    QVERIFY(vrrReplayParameterNames().contains("controller.playout_smoothing_readiness_bound"));
+    QVERIFY(!applyVrrReplayControllerSnapshot(
+        {{"playout_smoothing_readiness_bound", 2}}, parameters, error));
     QCOMPARE(parameters.playoutSmoothingPeriodFeedbackPerMillion, uint64_t(20000));
     // The reserve shares the positive retiming budget and cannot exceed it.
     QVERIFY(!applyVrrReplayControllerSnapshot(
@@ -132,15 +206,174 @@ void VrrReplayConfigTest::judderReservePolicyRoundTrip()
     historical.remove("playout_smoothing_reserve_percentile_per_mille");
     historical.remove("playout_smoothing_reserve_release_us_per_second");
     historical.remove("playout_smoothing_period_feedback_per_million");
+    historical.remove("playout_smoothing_readiness_bound");
     parameters = VrrTimingParameters{};
     QVERIFY2(applyVrrReplayControllerSnapshot(historical, parameters, error), qPrintable(error));
     QCOMPARE(parameters.playoutSmoothingReserveMaxUs, uint64_t(0));
     QCOMPARE(parameters.playoutSmoothingPeriodFeedbackPerMillion, uint64_t(0));
+    QCOMPARE(parameters.playoutSmoothingReadinessBound, uint64_t(0));
     VrrSessionConfig unchecked;
     unchecked.smoothFrameTiming = false;
     const auto disabled = vrrTimingParametersForSession(unchecked);
     QCOMPARE(disabled.playoutSmoothingReserveMaxUs, uint64_t(0));
     QCOMPARE(disabled.playoutSmoothingPeriodFeedbackPerMillion, uint64_t(0));
+    QCOMPARE(disabled.playoutSmoothingReadinessBound, uint64_t(0));
+}
+
+void VrrReplayConfigTest::customToleranceRoundTrip()
+{
+    VrrTimingParameters policy;
+    QString error;
+    QCOMPARE(policy.playoutIntervalToleranceUs, uint64_t(0));
+    for (int tolerance = 250; tolerance <= 2000; tolerance += 250) {
+        QVERIFY2(applyVrrReplayControllerSnapshot(
+            {{"playout_interval_tolerance_us", tolerance}}, policy, error), qPrintable(error));
+        VrrTimingParameters restored;
+        QVERIFY2(applyVrrReplayControllerSnapshot(vrrTimingParametersToJson(policy), restored, error), qPrintable(error));
+        QCOMPARE(restored.playoutIntervalToleranceUs, uint64_t(tolerance));
+    }
+    for (int tolerance : {1, 200, 251, 2001}) {
+        QVERIFY(!applyVrrReplayControllerSnapshot(
+            {{"playout_interval_tolerance_us", tolerance}}, policy, error));
+        QCOMPARE(policy.playoutIntervalToleranceUs, uint64_t(2000));
+    }
+    auto historical = vrrTimingParametersToJson(policy);
+    historical.remove("playout_interval_tolerance_us");
+    VrrTimingParameters restored;
+    QVERIFY2(applyVrrReplayControllerSnapshot(historical, restored, error), qPrintable(error));
+    QCOMPARE(restored.playoutIntervalToleranceUs, uint64_t(0));
+}
+
+void VrrReplayConfigTest::preparationPredictionLeadRoundTrip()
+{
+    VrrSessionConfig session;
+    const auto production = vrrTimingParametersForSession(session);
+    QCOMPARE(production.preparationPredictionLead, uint64_t(1));
+    auto snapshot = vrrTimingParametersToJson(production);
+    VrrTimingParameters restored;
+    QString error;
+    QVERIFY2(applyVrrReplayControllerSnapshot(snapshot, restored, error), qPrintable(error));
+    QCOMPARE(restored.preparationPredictionLead, uint64_t(1));
+    snapshot.remove("preparation_prediction_lead");
+    restored = VrrTimingParameters{};
+    QVERIFY2(applyVrrReplayControllerSnapshot(snapshot, restored, error), qPrintable(error));
+    QCOMPARE(restored.preparationPredictionLead, uint64_t(0));
+    QVERIFY(!applyVrrReplayControllerSnapshot({{"preparation_prediction_lead", 2}}, restored, error));
+    QCOMPARE(restored.preparationPredictionLead, uint64_t(0));
+}
+
+void VrrReplayConfigTest::intrinsicProducerClockRoundTrip()
+{
+    VrrSessionConfig session;
+    session.experimentalBoundedCatchup = true;
+    const auto production = vrrTimingParametersForSession(session);
+    QCOMPARE(production.normalizedSourceIntrinsicDecodeGpu, uint64_t(1));
+    auto snapshot = vrrTimingParametersToJson(production);
+    VrrTimingParameters restored;
+    QString error;
+    QVERIFY2(applyVrrReplayControllerSnapshot(snapshot, restored, error), qPrintable(error));
+    QCOMPARE(restored.normalizedSourceIntrinsicDecodeGpu, uint64_t(1));
+    snapshot.remove("normalized_source_intrinsic_decode_gpu");
+    restored = VrrTimingParameters{};
+    QVERIFY2(applyVrrReplayControllerSnapshot(snapshot, restored, error), qPrintable(error));
+    QCOMPARE(restored.normalizedSourceIntrinsicDecodeGpu, uint64_t(0));
+    QVERIFY(!applyVrrReplayControllerSnapshot({{"normalized_source_intrinsic_decode_gpu", 2}}, restored, error));
+    QCOMPARE(restored.normalizedSourceIntrinsicDecodeGpu, uint64_t(0));
+    QCOMPARE(production.playoutCeilingPhaseReplacement, uint64_t(3));
+    QCOMPARE(production.playoutOffsetSendSpanNormalization, uint64_t(1));
+    QCOMPARE(production.preparationInitialSampleExcluded, uint64_t(2));
+    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_ceiling_phase_replacement", 4}}, restored, error));
+    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_offset_send_span_normalization", 2}}, restored, error));
+    QVERIFY(!applyVrrReplayControllerSnapshot({{"preparation_initial_sample_excluded", 3}}, restored, error));
+}
+
+void VrrReplayConfigTest::queuedRecoveryFloorRoundTrip()
+{
+    const auto production = vrrTimingParametersForSession(VrrSessionConfig{});
+    QCOMPARE(production.latchedFloorDisabled, uint64_t(3));
+    QCOMPARE(vrrTimingParametersForSession(VrrSessionConfig{}, true, true).latchedFloorDisabled, uint64_t(1));
+    VrrTimingParameters restored;
+    QString error;
+    for (int revision : {0, 1, 2, 3}) {
+        QVERIFY2(applyVrrReplayControllerSnapshot({{"latched_floor_disabled", revision}}, restored, error), qPrintable(error));
+        QCOMPARE(restored.latchedFloorDisabled, uint64_t(revision));
+    }
+    QVERIFY(!applyVrrReplayControllerSnapshot({{"latched_floor_disabled", 4}}, restored, error));
+    QCOMPARE(restored.latchedFloorDisabled, uint64_t(3));
+}
+
+void VrrReplayConfigTest::productionPolicyValidation()
+{
+    QString error;
+    for (bool smoothing : {false, true}) for (bool absorb : {false, true})
+        for (bool scheduled : {false, true}) {
+            VrrSessionConfig session;
+            session.smoothFrameTiming = smoothing;
+            session.absorbMicrostutter = absorb;
+            const auto current = vrrTimingParametersForSession(
+                vrrProductionSessionConfig(session), scheduled, scheduled);
+            QVERIFY2(validateVrrCurrentPolicy(current, error), qPrintable(error));
+            auto retired = current;
+            retired.playoutPredictionOnly = 0;
+            QVERIFY(!validateVrrCurrentPolicy(retired, error));
+            retired = current;
+            retired.playoutInputGoalWindowUs = 0;
+            QVERIFY(!validateVrrCurrentPolicy(retired, error));
+            retired = current;
+            retired.smoothingMode = 5;
+            QVERIFY(!validateVrrCurrentPolicy(retired, error));
+        }
+}
+
+void VrrReplayConfigTest::goalSolverRoundTrip()
+{
+    VrrSessionConfig session;
+    session.experimentalInputPercentilePpm = 990000;
+    const auto production = vrrTimingParametersForSession(session);
+    QVERIFY(production.playoutInputGoalWindowUs != 0);
+    auto snapshot = vrrTimingParametersToJson(production);
+    VrrTimingParameters restored;
+    QString error;
+    QVERIFY2(applyVrrReplayControllerSnapshot(snapshot, restored, error), qPrintable(error));
+    QCOMPARE(restored.playoutInputGoalWindowUs, production.playoutInputGoalWindowUs);
+    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_input_goal_unpriced", 1}}, restored, error));
+}
+
+void VrrReplayConfigTest::inputPercentileToleranceRoundTrip()
+{
+    VrrTimingParameters policy;
+    QString error;
+    VrrSessionConfig inputSession;
+    inputSession.experimentalInputPercentilePpm = 1;
+    const auto production = vrrTimingParametersForSession(inputSession);
+    VrrTimingParameters restoredProduction;
+    QVERIFY2(applyVrrReplayControllerSnapshot(vrrTimingParametersToJson(production), restoredProduction, error), qPrintable(error));
+    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_input_hitch_misses_only", 10}}, restoredProduction, error));
+    QCOMPARE(policy.playoutInputPercentileToleranceUs, uint64_t(0));
+    for (int tolerance = 250; tolerance <= 2000; tolerance += 250) {
+        QVERIFY2(applyVrrReplayControllerSnapshot(
+            {{"playout_input_percentile_tolerance_us", tolerance}}, policy, error), qPrintable(error));
+        VrrTimingParameters restored;
+        const auto snapshot = vrrTimingParametersToJson(policy);
+        QCOMPARE(snapshot.value("playout_input_percentile_tolerance_us").toInt(), tolerance);
+        QVERIFY2(applyVrrReplayControllerSnapshot(snapshot, restored, error), qPrintable(error));
+        QCOMPARE(restored.playoutInputPercentileToleranceUs, uint64_t(tolerance));
+    }
+    for (int tolerance : {1, 249, 251, 1999, 2001, 2250}) {
+        QVERIFY(!applyVrrReplayControllerSnapshot(
+            {{"playout_input_percentile_tolerance_us", tolerance}}, policy, error));
+        QCOMPARE(policy.playoutInputPercentileToleranceUs, uint64_t(2000));
+    }
+    auto historical = vrrTimingParametersToJson(policy);
+    historical.remove("playout_input_percentile_tolerance_us");
+    historical["playout_interval_tolerance_us"] = 750;
+    VrrTimingParameters restored;
+    QVERIFY2(applyVrrReplayControllerSnapshot(historical, restored, error), qPrintable(error));
+    QCOMPARE(restored.playoutIntervalToleranceUs, uint64_t(750));
+    QCOMPARE(restored.playoutInputPercentileToleranceUs, uint64_t(0));
+    QVERIFY2(applyVrrReplayControllerSnapshot(
+        {{"playout_input_percentile_tolerance_us", 0}}, policy, error), qPrintable(error));
+    QCOMPARE(policy.playoutInputPercentileToleranceUs, uint64_t(0));
 }
 
 void VrrReplayConfigTest::defaultsRoundTrip()
@@ -158,39 +391,10 @@ void VrrReplayConfigTest::defaultsRoundTrip()
         QJsonDocument(vrrDefaultReplayConfigurationJson()).toJson(),
         config, error), qPrintable(error));
     QCOMPARE(config.scenarios.size(), 1);
-    QCOMPARE(config.scenarios.front().controller.renderLeadFloorUs,
-             uint64_t(1000));
-    QCOMPARE(config.scenarios.front().controller.renderLeadCeilingUs,
-             uint64_t(0));
-    QCOMPARE(config.scenarios.front().controller.renderBaselinePercentile,
-             50U);
-    QCOMPARE(config.scenarios.front().controller.pacingLatencyBudgetDivisor,
-              uint64_t(2));
-    QCOMPARE(
-        config.scenarios.front().controller.
-            pacingLatencyExtraPeriodNumerator,
-        uint64_t(0));
-    QCOMPARE(config.scenarios.front().controller.sourcePlayoutDelayUs,
-              uint64_t(0));
-    QCOMPARE(config.scenarios.front().controller.timestampPlayoutEnabled,
-              uint64_t(0));
-    QCOMPARE(config.scenarios.front().controller.playoutOffsetWindowUs,
-              uint64_t(3000000));
-    QCOMPARE(config.scenarios.front().controller.playoutOffsetSlewUs,
-              uint64_t(20));
-    QCOMPARE(config.scenarios.front().controller.playoutDelayAdaptive,
-              uint64_t(0));
-    QCOMPARE(config.scenarios.front().controller.playoutDelayPercentilePerMille,
-              uint64_t(980));
-    QCOMPARE(config.scenarios.front().controller.playoutBandWidthHz,
-              uint64_t(20));
-    QCOMPARE(config.scenarios.front().controller.readinessLearningWindowUs,
-              uint64_t(0));
-    QCOMPARE(
-        config.scenarios.front().controller.readinessPeriodFloorDenominator,
-        uint64_t(1));
-    QCOMPARE(config.scenarios.front().controller.retainReadinessOnPhaseReset,
-              uint64_t(0));
+    QVERIFY(config.scenarios.front().controllerFromSession);
+    QVERIFY(config.scenarios.front().controllerOverrides.isEmpty());
+    const auto production = vrrTimingParametersForSession(vrrProductionSessionConfig(VrrSessionConfig{}));
+    QCOMPARE(vrrTimingParametersToJson(config.scenarios.front().controller), vrrTimingParametersToJson(production));
     QCOMPARE(config.scenarios.front().worker.queueCapacity, size_t(3));
     QCOMPARE(config.scenarios.front().display.calibrationConfirmed, 0U);
     QCOMPARE(config.scenarios.front().display.scanoutPeriodPs, uint64_t(0));
@@ -294,83 +498,37 @@ void VrrReplayConfigTest::offsetRecoveryPolicyRoundTrip()
     QCOMPARE(restored.playoutOffsetSourceClock, uint64_t(1));
     QCOMPARE(restored.playoutOffsetMaximumStepUs, uint64_t(100));
     QCOMPARE(restored.playoutSourceMappingDecoderOutput, uint64_t(0));
-    QCOMPARE(restored.playoutSerialServiceGate, uint64_t(2));
-    QCOMPARE(restored.playoutRecentPressureRelease, uint64_t(3));
+    QCOMPARE(restored.playoutLateRecovery, uint64_t(1));
+    QCOMPARE(restored.playoutCatchupPerMille, uint64_t(20));
+    QVERIFY(vrrReplayParameterNames().contains("controller.playout_late_recovery"));
+    auto invalidRecovery = restored;
+    invalidRecovery.playoutLateRecovery = 2;
+    QVERIFY(!validateVrrTimingParameters(invalidRecovery, error));
+    invalidRecovery = restored;
+    invalidRecovery.playoutCatchupPerMille = 0;
+    QVERIFY(!validateVrrTimingParameters(invalidRecovery, error));
     QVERIFY(vrrReplayParameterNames().contains("controller.playout_offset_cadence_gate"));
     QVERIFY(vrrReplayParameterNames().contains("controller.playout_offset_slew_us_per_second"));
     QVERIFY(vrrReplayParameterNames().contains("controller.playout_offset_source_clock"));
     QVERIFY(vrrReplayParameterNames().contains("controller.playout_offset_maximum_step_us"));
     QVERIFY(vrrReplayParameterNames().contains(
         "controller.playout_source_mapping_decoder_output"));
-    QVERIFY(vrrReplayParameterNames().contains(
-        "controller.playout_serial_service_gate"));
-    QVERIFY(vrrReplayParameterNames().contains(
-        "controller.playout_recent_pressure_release"));
+    for (const char* name : {"playout_responsive_buffer", "playout_serial_service_gate",
+                             "playout_recent_pressure_release", "playout_hold_renew_below_target",
+                             "playout_metronome_enabled", "playout_motion_deadband_enabled",
+                             "render_lead_ceiling_us", "pacing_latency_queue_mode_extra", "latch_base_guard_exit"}) {
+        QVERIFY(!vrrReplayParameterNames().contains(QString("controller.") + name));
+        auto retired = snapshot;
+        retired[name] = 1;
+        QVERIFY(!applyVrrReplayControllerSnapshot(retired, restored, error));
+    }
 
-    QJsonObject oldSnapshot = snapshot;
-    oldSnapshot.remove("playout_offset_cadence_gate");
-    oldSnapshot.remove("playout_offset_slew_us_per_second");
-    oldSnapshot.remove("playout_offset_source_clock");
-    oldSnapshot.remove("playout_offset_maximum_step_us");
-    oldSnapshot.remove("playout_source_mapping_decoder_output");
-    oldSnapshot.remove("playout_serial_service_gate");
-    oldSnapshot.remove("playout_recent_pressure_release");
-    oldSnapshot.remove("playout_catchup_per_mille");
-    VrrTimingParameters historical;
-    QVERIFY2(applyVrrReplayControllerSnapshot(oldSnapshot, historical, error), qPrintable(error));
-    QCOMPARE(historical.playoutOffsetCadenceGate, uint64_t(0));
-    QCOMPARE(historical.playoutOffsetSlewUsPerSecond, uint64_t(0));
-    QCOMPARE(historical.playoutOffsetSourceClock, uint64_t(0));
-    QCOMPARE(historical.playoutOffsetSlewUs, uint64_t(20));
-    QCOMPARE(historical.playoutSourceMappingDecoderOutput, uint64_t(0));
-    QCOMPARE(historical.playoutSerialServiceGate, uint64_t(0));
-    QCOMPARE(historical.playoutRecentPressureRelease, uint64_t(0));
-    QCOMPARE(historical.playoutCatchupPerMille, uint64_t(0));
-
-    auto revisionOneSnapshot = snapshot;
-    revisionOneSnapshot["playout_serial_service_gate"] = 1;
-    QVERIFY2(applyVrrReplayControllerSnapshot(revisionOneSnapshot, historical, error),
-             qPrintable(error));
-    QCOMPARE(historical.playoutSerialServiceGate, uint64_t(1));
-
-    auto invalid = restored;
-    invalid.playoutOffsetCadenceGate = 2;
-    QVERIFY(!validateVrrTimingParameters(invalid, error));
-    invalid = restored;
-    invalid.playoutOffsetSlewUsPerSecond = 1000001;
-    QVERIFY(!validateVrrTimingParameters(invalid, error));
-    invalid = restored;
-    invalid.playoutOffsetSourceClock = 2;
-    QVERIFY(!validateVrrTimingParameters(invalid, error));
-    invalid = restored;
-    invalid.playoutOffsetMaximumStepUs = 0;
-    QVERIFY(!validateVrrTimingParameters(invalid, error));
-    invalid.playoutOffsetMaximumStepUs = 1000001;
-    QVERIFY(!validateVrrTimingParameters(invalid, error));
-    invalid = restored;
-    invalid.playoutSourceMappingDecoderOutput = 2;
-    QVERIFY(!validateVrrTimingParameters(invalid, error));
-    invalid = restored;
-    invalid.playoutSerialServiceGate = 2;
-    QVERIFY(validateVrrTimingParameters(invalid, error));
-    invalid.playoutSerialServiceGate = 3;
-    QVERIFY(!validateVrrTimingParameters(invalid, error));
-    invalid = restored;
-    invalid.playoutCatchupPerMille = 101;
-    QVERIFY(!validateVrrTimingParameters(invalid, error));
-    invalid = restored;
-    invalid.playoutRecentPressureRelease = 2;
-    QVERIFY(validateVrrTimingParameters(invalid, error));
-    invalid.playoutRecentPressureRelease = 3;
-    QVERIFY(validateVrrTimingParameters(invalid, error));
-    invalid.playoutRecentPressureRelease = 4;
-    QVERIFY(!validateVrrTimingParameters(invalid, error));
 }
 
 void VrrReplayConfigTest::inheritanceAndOverride()
 {
     const QByteArray json = R"json({
-      "config_schema": 1,
+      "config_schema": 2,
       "parameters": {
         "controller": {"guard_step_us": 75},
         "display": {"active_scanout_percent": 92},
@@ -467,7 +625,7 @@ void VrrReplayConfigTest::inheritanceAndOverride()
     QVERIFY2(applyVrrReplayOverride("controller.guard_step_us=125",
                                    config.scenarios.front(), error),
              qPrintable(error));
-    QCOMPARE(config.scenarios.front().controller.guardStepUs, uint64_t(125));
+    QCOMPARE(config.scenarios.front().controllerOverrides.value("guard_step_us").toInt(), 125);
     QVERIFY2(applyVrrReplayOverride("display.phase_uncertainty_us=80",
                                    config.scenarios.front(), error),
              qPrintable(error));
@@ -516,28 +674,30 @@ void VrrReplayConfigTest::rejectsInvalidInput()
     VrrReplayConfiguration config;
     QString error;
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"controller":{"unknown":1}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":1,"scenarios":[{"name":"old"}]})", config, error));
+    QVERIFY(error.contains("expected 2"));
+    QVERIFY(!loadVrrReplayConfiguration(
+        R"({"config_schema":2,"parameters":{"controller":{"unknown":1}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains("unknown controller parameter"));
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"controller":{"base_guard_divisor":0}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"controller":{"base_guard_divisor":0}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains("denominators"));
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"controller":{"latch_base_guard_exit":2}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"controller":{"latch_base_guard_exit":2}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains("latch_base_guard_exit"));
 
-    QVERIFY2(loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"controller":{"pacing_latency_budget_divisor":0}},"scenarios":[{"name":"x"}]})",
-        config, error), qPrintable(error));
-    QCOMPARE(config.scenarios.front().controller.pacingLatencyBudgetDivisor,
-             uint64_t(0));
+    QVERIFY(!loadVrrReplayConfiguration(
+        R"({"config_schema":2,"parameters":{"controller":{"pacing_latency_budget_divisor":0}},"scenarios":[{"name":"x"}]})",
+        config, error));
+    QVERIFY(error.contains("denominators"));
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"controller":{"render_baseline_percentile":100,"preparation_percentile":99}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"controller":{"render_baseline_percentile":100,"preparation_percentile":99}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains("render percentiles"));
 
@@ -545,79 +705,79 @@ void VrrReplayConfigTest::rejectsInvalidInput()
     QVERIFY(!applyVrrReplayOverride("guard_step_us=25", scenario, error));
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"display":{"active_scanout_percent":0}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"display":{"active_scanout_percent":0}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains("active_scanout_percent"));
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"display":{"calibration_confirmed":1}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"display":{"calibration_confirmed":1}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains("calibration requires"));
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"display":{"scanout_period_us":1000,"phase_uncertainty_us":501}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"display":{"scanout_period_us":1000,"phase_uncertainty_us":501}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains("half scanout_period_us"));
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"display":{"scanout_period_us":1000,"sync_to_active_scanout_us":1000}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"display":{"scanout_period_us":1000,"sync_to_active_scanout_us":1000}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains("sync_to_active_scanout_us"));
 
     QVERIFY(loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"display":{"scanout_period_us":1000,"active_scanout_us":900,"sync_to_active_scanout_us":200}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"display":{"scanout_period_us":1000,"active_scanout_us":900,"sync_to_active_scanout_us":200}},"scenarios":[{"name":"x"}]})",
         config, error));
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"display":{"scanout_period_us":1000,"scanout_period_ps":2000000000}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"display":{"scanout_period_us":1000,"scanout_period_ps":2000000000}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains("scanout_period_ps"));
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"display":{"scanout_period_us":8333,"scanout_period_ps":8332600000,"active_scanout_us":8333}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"display":{"scanout_period_us":8333,"scanout_period_ps":8332600000,"active_scanout_us":8333}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains("fit within scanout_period_ps"));
 
     QVERIFY2(loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"display":{"active_scanout_ps":8000000000}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"display":{"active_scanout_ps":8000000000}},"scenarios":[{"name":"x"}]})",
         config, error), qPrintable(error));
     QCOMPARE(
         config.scenarios.front().display.activeScanoutPs,
         uint64_t(8000000000ULL));
 
     QVERIFY2(loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"display":{"calibration_confirmed":1,"scanout_period_ps":8333333333,"active_scanout_ps":7999057239}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"display":{"calibration_confirmed":1,"scanout_period_ps":8333333333,"active_scanout_ps":7999057239}},"scenarios":[{"name":"x"}]})",
         config, error), qPrintable(error));
     QCOMPARE(config.scenarios.front().display.calibrationConfirmed, 1U);
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"display":{"scanout_period_ps":10000000000,"active_scanout_us":7000,"active_scanout_ps":8000000000}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"display":{"scanout_period_ps":10000000000,"active_scanout_us":7000,"active_scanout_ps":8000000000}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains("active_scanout_ps must agree"));
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"execution":{"periodic_stall_burst_frames":0}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"execution":{"periodic_stall_burst_frames":0}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains("periodic_stall_burst_frames"));
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"execution":{"remove_pre_present_raster_probe_overhead":2}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"execution":{"remove_pre_present_raster_probe_overhead":2}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains(
         "remove_pre_present_raster_probe_overhead"));
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"execution":{"periodic_stall_every_frames":60,"periodic_stall_phase_frames":60,"periodic_stall_us":1}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"execution":{"periodic_stall_every_frames":60,"periodic_stall_phase_frames":60,"periodic_stall_us":1}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains("phase"));
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"execution":{"periodic_stall_every_frames":60,"periodic_stall_burst_frames":61,"periodic_stall_us":1}},"scenarios":[{"name":"x"}]})",
+        R"({"config_schema":2,"parameters":{"execution":{"periodic_stall_every_frames":60,"periodic_stall_burst_frames":61,"periodic_stall_us":1}},"scenarios":[{"name":"x"}]})",
         config, error));
     QVERIFY(error.contains("burst"));
 
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"scenarios":[{"name":"x","assertions":[{"metric":"simulation.drops","operator":"==","value":0,"typo":1}]}]})",
+        R"({"config_schema":2,"scenarios":[{"name":"x","assertions":[{"metric":"simulation.drops","operator":"==","value":0,"typo":1}]}]})",
         config, error));
     QVERIFY(error.contains("unknown scenario assertion key"));
 }
@@ -628,7 +788,6 @@ void VrrReplayConfigTest::controllerSnapshotIsAtomic()
     QJsonObject snapshot;
     snapshot["latch_enter_headroom_us"] = 1500;
     snapshot["latch_exit_headroom_us"] = 2000;
-    snapshot["latch_base_guard_exit"] = 1;
     snapshot["latch_enter_headroom_period_numerator"] = 3;
     snapshot["latch_enter_headroom_period_denominator"] = 1;
     snapshot["latch_exit_headroom_period_numerator"] = 13;
@@ -639,7 +798,6 @@ void VrrReplayConfigTest::controllerSnapshotIsAtomic()
                  snapshot, parameters, error), qPrintable(error));
     QCOMPARE(parameters.latchedPresentationHeadroomUs, uint64_t(1500));
     QCOMPARE(parameters.latchedPresentationExitHeadroomUs, uint64_t(2000));
-    QCOMPARE(parameters.latchedPresentationBaseGuardExit, uint64_t(1));
     QCOMPARE(parameters.latchedPresentationHeadroomPeriodNumerator,
              uint64_t(3));
     QCOMPARE(parameters.latchedPresentationExitHeadroomPeriodNumerator,
@@ -668,62 +826,13 @@ void VrrReplayConfigTest::nativeHitchPolicyRoundTrip()
 
 void VrrReplayConfigTest::predictionOnlyPolicyRoundTrip()
 {
-    VrrTimingParameters defaults;
-    QCOMPARE(defaults.playoutResponsiveBuffer, uint64_t(0));
-    QCOMPARE(defaults.playoutPredictionOnly, uint64_t(0));
-    auto parameters = defaults;
-    parameters.playoutPredictionOnly = 1;
-    parameters.playoutReadinessDrivenAdaptation = 1;
-    parameters.playoutPredictionEnabled = 1;
-    parameters.playoutHistoryEnabled = 1;
-    parameters.timestampPlayoutEnabled = 1;
-    parameters.playoutDelayAdaptive = 1;
-    parameters.playoutDelayMarginUs = 3000;
-    parameters.playoutReadinessHitchThresholdUs = 2000;
+    auto session = vrrProductionSessionConfig(VrrSessionConfig{});
+    const auto current = vrrTimingParametersForSession(session);
+    VrrTimingParameters restored;
     QString error;
-    QVERIFY2(validateVrrTimingParameters(parameters, error), qPrintable(error));
-    QCOMPARE(parameters.playoutPredictionOnly, uint64_t(1));
-    QCOMPARE(parameters.playoutNativeHitchAdaptation, uint64_t(0));
-    const auto snapshot = vrrTimingParametersToJson(parameters);
-    QVERIFY2(applyVrrReplayControllerSnapshot(snapshot, defaults, error), qPrintable(error));
-    QCOMPARE(defaults.playoutPredictionOnly, uint64_t(1));
-    QCOMPARE(defaults.playoutDelayMarginUs, uint64_t(3000));
-    QCOMPARE(defaults.playoutReadinessHitchThresholdUs, uint64_t(2000));
-    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_readiness_hitch_threshold_us", 10001}}, defaults, error));
-    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_prediction_only", 0}}, defaults, error));
-    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_prediction_only", 2}}, defaults, error));
-    QCOMPARE(defaults.playoutPredictionOnly, uint64_t(1));
-    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_native_hitch_adaptation", 1}}, defaults, error));
-    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_readiness_driven_adaptation", 0}}, defaults, error));
-    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_responsive_buffer", 1}}, defaults, error));
-    QVERIFY2(applyVrrReplayControllerSnapshot({{"playout_responsive_buffer", 1},
-        {"playout_readiness_hitch_threshold_us", 0}, {"playout_delay_margin_us", 500}}, defaults, error), qPrintable(error));
-    auto responsive = VrrTimingParameters{};
-    QVERIFY2(applyVrrReplayControllerSnapshot(vrrTimingParametersToJson(defaults), responsive, error), qPrintable(error));
-    QCOMPARE(responsive.playoutResponsiveBuffer, uint64_t(1));
-    QCOMPARE(responsive.playoutDelayMarginUs, uint64_t(500));
-    QVERIFY2(applyVrrReplayControllerSnapshot({{"playout_responsive_buffer", 2}}, responsive, error), qPrintable(error));
-    QCOMPARE(responsive.playoutResponsiveBuffer, uint64_t(2));
-    QVERIFY2(applyVrrReplayControllerSnapshot({{"playout_responsive_buffer", 3},
-        {"playout_on_time_target_per_million", 999900},
-        {"playout_readiness_window_us", 300000000}}, responsive, error), qPrintable(error));
-    QCOMPARE(responsive.playoutOnTimeTargetPerMillion, uint64_t(999900));
-    QCOMPARE(responsive.playoutReadinessWindowUs, uint64_t(300000000));
-    QVERIFY2(applyVrrReplayControllerSnapshot(
-        {{"playout_responsive_buffer", 4}}, responsive, error), qPrintable(error));
-    QCOMPARE(responsive.playoutResponsiveBuffer, uint64_t(4));
-    QVERIFY(applyVrrReplayControllerSnapshot({{"playout_responsive_buffer", 5}}, responsive, error));
-    QCOMPARE(responsive.playoutResponsiveBuffer, uint64_t(5));
-    for (int revision : {6, 7, 8}) {
-        QVERIFY2(applyVrrReplayControllerSnapshot({{"playout_responsive_buffer", revision}}, responsive, error), qPrintable(error));
-        auto restored = VrrTimingParameters{};
-        QVERIFY2(applyVrrReplayControllerSnapshot(vrrTimingParametersToJson(responsive), restored, error), qPrintable(error));
-        QCOMPARE(restored.playoutResponsiveBuffer, uint64_t(revision));
-    }
-    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_responsive_buffer", 9}}, responsive, error));
-    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_on_time_target_per_million", 1000001}}, responsive, error));
-    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_readiness_window_us", 300100000}}, responsive, error));
-    QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_readiness_window_us", 300000001}}, responsive, error));
+    QVERIFY2(applyVrrReplayControllerSnapshot(vrrTimingParametersToJson(current), restored, error), qPrintable(error));
+    for (int retired : {1, 2, 3, 4, 5})
+        QVERIFY(!applyVrrReplayControllerSnapshot({{"playout_responsive_buffer", retired}}, restored, error));
 }
 
 void VrrReplayConfigTest::adaptiveOnlyPolicyRoundTrip()
@@ -742,15 +851,12 @@ void VrrReplayConfigTest::adaptiveOnlyPolicyRoundTrip()
 
 void VrrReplayConfigTest::latencyFixPolicyRoundTrip()
 {
-    VrrReplayConfiguration historical;
+    VrrReplayConfiguration config;
     QString error;
     QVERIFY2(loadVrrReplayConfiguration(
-        R"({"config_schema":1,"scenarios":[{"name":"historical"}]})",
-        historical, error), qPrintable(error));
-    QCOMPARE(historical.scenarios.front().controller.latencyFixEnabled, uint64_t(0));
-    QCOMPARE(historical.scenarios.front().controller.latencyFixAllRates, uint64_t(0));
-    QCOMPARE(historical.scenarios.front().controller.latencyFixDelayPeriodPerMille, uint64_t(500));
-    QCOMPARE(historical.scenarios.front().controller.playoutDelayCapSourcePeriodPerMille, uint64_t(0));
+        R"({"config_schema":2,"scenarios":[{"name":"session"}]})", config, error), qPrintable(error));
+    QVERIFY(config.scenarios.front().controllerFromSession);
+    QVERIFY2(validateVrrCurrentPolicy(config.scenarios.front().controller, error), qPrintable(error));
     QVERIFY(vrrReplayParameterNames().contains("controller.latency_fix_enabled"));
     QVERIFY(vrrReplayParameterNames().contains("controller.latency_fix_all_rates"));
     QVERIFY(vrrReplayParameterNames().contains("controller.latency_fix_delay_period_per_mille"));
@@ -774,7 +880,7 @@ void VrrReplayConfigTest::latencyFixPolicyRoundTrip()
             QCOMPARE(vrrTimingParametersToJson(restored), snapshot);
 
             const QJsonObject configJson{
-                {"config_schema", 1},
+                {"config_schema", 2},
                 {"parameters", QJsonObject{{"controller", snapshot}}},
                 {"scenarios", QJsonArray{QJsonObject{{"name", "latency-fix"}}}}
             };
@@ -849,20 +955,37 @@ void VrrReplayConfigTest::displayEventPolicyRoundTrip()
     QCOMPARE(parameters.playoutRequireDisplayEvents, uint64_t(1));
 }
 
+void VrrReplayConfigTest::nativeSynchronizationRoundTrip()
+{
+    VrrTimingParameters parameters;
+    QCOMPARE(parameters.nativeSynchronizedPresentation, uint64_t(0));
+    QString error;
+    const auto native = vrrTimingParametersForSession(VrrSessionConfig{}, true);
+    QVERIFY2(applyVrrReplayControllerSnapshot(vrrTimingParametersToJson(native), parameters, error), qPrintable(error));
+    QCOMPARE(parameters.nativeSynchronizedPresentation, uint64_t(1));
+    QVERIFY(!applyVrrReplayControllerSnapshot({{"native_synchronized_presentation", 2}}, parameters, error));
+    QCOMPARE(parameters.nativeSynchronizedPresentation, uint64_t(1));
+    auto historical = vrrTimingParametersToJson(native);
+    historical.remove("native_synchronized_presentation");
+    parameters = VrrTimingParameters{};
+    QVERIFY2(applyVrrReplayControllerSnapshot(historical, parameters, error), qPrintable(error));
+    QCOMPARE(parameters.nativeSynchronizedPresentation, uint64_t(0));
+}
+
 void VrrReplayConfigTest::submissionEstimatePolicyRoundTrip()
 {
     VrrReplayConfiguration config;
     QString error;
     QVERIFY2(loadVrrReplayConfiguration(
-        R"({"config_schema":1,"scenarios":[{"name":"historical"}]})",
+        R"({"config_schema":2,"scenarios":[{"name":"historical"}]})",
         config, error), qPrintable(error));
-    QCOMPARE(config.scenarios.front().controller.playoutSubmissionEstimateFallback, uint64_t(0));
+    QCOMPARE(config.scenarios.front().controller.playoutSubmissionEstimateFallback, uint64_t(1));
     QVERIFY2(loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"controller":{"playout_submission_estimate_fallback":1}},"scenarios":[{"name":"fallback"}]})",
+        R"({"config_schema":2,"parameters":{"controller":{"playout_submission_estimate_fallback":1}},"scenarios":[{"name":"fallback"}]})",
         config, error), qPrintable(error));
     QCOMPARE(config.scenarios.front().controller.playoutSubmissionEstimateFallback, uint64_t(1));
     QVERIFY(!loadVrrReplayConfiguration(
-        R"({"config_schema":1,"parameters":{"controller":{"playout_submission_estimate_fallback":2}},"scenarios":[{"name":"invalid"}]})",
+        R"({"config_schema":2,"parameters":{"controller":{"playout_submission_estimate_fallback":2}},"scenarios":[{"name":"invalid"}]})",
         config, error));
 }
 
@@ -1904,6 +2027,55 @@ void VrrReplayConfigTest::presenterSubmissionAudit()
     QVERIFY(audit.relationshipValid);
 }
 
+void VrrReplayConfigTest::nativeSchedulingAudit()
+{
+    auto audit = evaluateVrrNativeScheduling(false, true, false,
+                                              1000, 0, 1000);
+    QVERIFY(audit.relationshipValid);
+    QCOMPARE(audit.expectedSchedulingBoundaryUs, uint64_t(1000));
+    audit = evaluateVrrNativeScheduling(true, true, false,
+                                       1000, 3000, 3000);
+    QVERIFY(audit.relationshipValid);
+    QCOMPARE(audit.expectedSchedulingBoundaryUs, uint64_t(3000));
+    // A late enqueue retains its actual CPU time, never moving backwards to
+    // a requested display deadline which has already passed.
+    QVERIFY(evaluateVrrNativeScheduling(true, true, false,
+                                        4000, 3000, 4000).relationshipValid);
+    QVERIFY(!evaluateVrrNativeScheduling(true, true, false,
+                                         1000, 3000, 1000).relationshipValid);
+    QVERIFY(!evaluateVrrNativeScheduling(true, true, false,
+                                         1000, 0, 1000).relationshipValid);
+    QVERIFY(!evaluateVrrNativeScheduling(false, true, false,
+                                         1000, 3000, 3000).relationshipValid);
+    // Failure or cancellation cannot install a future cadence boundary.
+    QVERIFY(evaluateVrrNativeScheduling(true, false, false,
+                                        0, 0, 0).relationshipValid);
+    QVERIFY(!evaluateVrrNativeScheduling(true, false, false,
+                                         0, 3000, 0).relationshipValid);
+    QVERIFY(evaluateVrrNativeScheduling(true, true, true,
+                                        1000, 0, 1000).relationshipValid);
+    QVERIFY(!evaluateVrrNativeScheduling(true, true, true,
+                                         1000, 0, 3000).relationshipValid);
+    QVERIFY(!evaluateVrrNativeScheduling(true, true, true,
+                                         1000, 3000, 1000).relationshipValid);
+}
+
+void VrrReplayConfigTest::nativeTargetClockAudit()
+{
+    auto audit = evaluateVrrNativeTargetClock(3000, 119900, 100000, 1000, 1020, 11);
+    QVERIFY(audit.relationshipValid);
+    QCOMPARE(audit.expectedTarget100ns, uint64_t(119900));
+    QVERIFY(!evaluateVrrNativeTargetClock(3000, 100000, 100000, 1000, 1020, 11).relationshipValid);
+    QVERIFY(!evaluateVrrNativeTargetClock(3000, 119900, 100000, 1000, 1020, 0).relationshipValid);
+    QVERIFY(evaluateVrrNativeTargetClock(1000, 100000, 100000, 1000, 1020, 11).relationshipValid);
+    QVERIFY(!evaluateVrrNativeTargetClock(1000, 183330, 100000, 1000, 1020, 11).relationshipValid);
+    QVERIFY(!evaluateVrrNativeTargetClock(3000, 119900, 100000, 1000, 1501, 252).relationshipValid);
+    QVERIFY(!evaluateVrrNativeTargetClock(3000, 119900, 0, 1000, 1020, 11).relationshipValid);
+    constexpr auto max = (std::numeric_limits<uint64_t>::max)();
+    QVERIFY(!evaluateVrrNativeTargetClock(max, 100000, 100000, 1000, 1020, 11).relationshipValid);
+    QVERIFY(evaluateVrrNativeTargetClock(1011, max, max - 10, 1000, 1020, 11).relationshipValid);
+}
+
 void VrrReplayConfigTest::spacingCorrectionAudit()
 {
     QVERIFY(evaluateVrrSpacingCorrection(
@@ -2385,6 +2557,48 @@ void VrrReplayConfigTest::decodeReadinessOrder()
         1000, 2100, 1020, 1030, 2210, 1100, true, true, true));
     QVERIFY(vrrDecodeReadinessOrderValid(
         1000, 1000, 1020, 1030, 1040, 200, true, true, true));
+    // The explicit observation flag permits both short waits and already-ready
+    // GPU fences without weakening validation of historical captures.
+    QVERIFY(vrrDecodeReadinessOrderValid(
+        1000, 6888, 1020, 6803, 6890, 83, true, true, true, true));
+    QVERIFY(vrrDecodeReadinessOrderValid(
+        1000, 6803, 1020, 6803, 6805, 0, true, true, true, true));
+    QVERIFY(!vrrDecodeReadinessOrderValid(
+        1000, 1000, 1020, 6803, 6890, 83, true, true, true, true));
+    QVERIFY(!vrrDecodeReadinessOrderValid(
+        1000, 6888, 1020, 6803, 6880, 83, true, true, true, true));
+    QVERIFY(!vrrDecodeReadinessOrderValid(
+        1000, 6888, 1020, 6803, 6890, 90, true, true, true, true));
+    QVERIFY(!vrrDecodeReadinessOrderValid(
+        1000, 1000, 1020, 0, 0, 0, false, true, true, true));
+    // A completion the backend timestamped itself may precede the dequeue,
+    // but not decoder output, and a worker that waited saw it complete.
+    QVERIFY(vrrDecodeReadinessOrderValid(
+        1000, 3400, 1020, 6803, 6805, 0, true, true, true, true, true, true));
+    QVERIFY(vrrDecodeReadinessOrderValid(
+        1000, 6885, 1020, 6803, 6890, 83, true, true, true, true, true, true));
+    QVERIFY(!vrrDecodeReadinessOrderValid(
+        1000, 3400, 1020, 6803, 6890, 83, true, true, true, true, true, true));
+    QVERIFY(!vrrDecodeReadinessOrderValid(
+        1000, 900, 1020, 6803, 6805, 0, true, true, true, true, true, true));
+    QVERIFY(!vrrDecodeReadinessOrderValid(
+        1000, 6900, 1020, 6803, 6890, 0, true, true, true, true, true, true));
+    QVERIFY(!vrrDecodeReadinessOrderValid(
+        1000, 3400, 1020, 6803, 6805, 0, true, true, true, false, true, true));
+}
+
+void VrrReplayConfigTest::recordedWorkerQueueCapacity()
+{
+    for (uint64_t configured : {0ULL, 1ULL, 3ULL, 4ULL, 5ULL}) {
+        VrrTimingParameters parameters;
+        parameters.playoutQueueFrames = configured;
+        VrrTimingController controller(VrrSessionConfig{}, false, parameters);
+        QCOMPARE(vrrRecordedWorkerQueueCapacity(configured),
+                 uint64_t(controller.queuedFrameCapacity()));
+    }
+    QCOMPARE(vrrRecordedWorkerQueueCapacity(0), uint64_t(3));
+    QCOMPARE(vrrRecordedWorkerQueueCapacity(4), uint64_t(4));
+    QVERIFY(uint64_t(5) > vrrRecordedWorkerQueueCapacity(4));
 }
 
 QTEST_APPLESS_MAIN(VrrReplayConfigTest)

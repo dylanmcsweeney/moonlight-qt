@@ -2,6 +2,7 @@
 #include <initguid.h>
 
 #include "d3d11va.h"
+
 #include "d3d11presentpolicy.h"
 #include "d3d11bindpolicy.h"
 #include "d3d11fencewait.h"
@@ -266,6 +267,7 @@ D3D11VARenderer::D3D11VARenderer(int decoderSelectionPass)
 
 D3D11VARenderer::~D3D11VARenderer()
 {
+    stopDecodeCompletionWatch();
     DwmEnableMMCSS(FALSE);
 
     // The VRR worker may be cancelled after preparation but before Present.
@@ -1308,14 +1310,14 @@ uint64_t D3D11VARenderer::captureDecodeBoundary()
     return fenceValue;
 }
 
-uint64_t D3D11VARenderer::waitForDecode(AVFrame* frame, uint64_t decodeBoundary)
+VrrDecodeReadiness D3D11VARenderer::observeDecodeReadiness(AVFrame* frame, uint64_t decodeBoundary)
 {
     if (auto* pyroWaveRef = PyroWaveFrameRef::fromFrame(frame)) {
         return waitForPyroWaveDecode(pyroWaveRef);
     }
 
     if (decodeBoundary == 0 || m_DecodeD2RFence == nullptr) {
-        return 0;
+        return {0, false, true};
     }
 
     const uint64_t startUs = LiGetMicroseconds();
@@ -1328,10 +1330,12 @@ uint64_t D3D11VARenderer::waitForDecode(AVFrame* frame, uint64_t decodeBoundary)
         m_VrrPresentReadyAvailable = false;
         m_VrrFallbackReason = VrrFallbackReason::AdaptivePresentationUnavailable;
         queueRenderDeviceReset();
-        return 0;
+        return {0, false, true};
     }
     if (completed >= decodeBoundary) {
-        return 0;
+        // Already finished: only the watcher knows when.
+        return {0, true, true, D3D11DecodeCompletion::resolve(
+            m_DecodeCompletionLog.completedUs(decodeBoundary), false, LiGetMicroseconds())};
     }
 
     // renderVideo() still queues an ID3D11DeviceContext4::Wait for this
@@ -1343,7 +1347,7 @@ uint64_t D3D11VARenderer::waitForDecode(AVFrame* frame, uint64_t decodeBoundary)
     // Only a monitored fence reports GPU progress to the CPU.
     if (m_FenceType != SupportedFenceType::Monitored ||
             m_VrrDecodeReadyEvent == nullptr) {
-        return 0;
+        return {0, false, true};
     }
 
     // The decoder thread already signalled and flushed this value. Fence
@@ -1377,9 +1381,64 @@ uint64_t D3D11VARenderer::waitForDecode(AVFrame* frame, uint64_t decodeBoundary)
         m_VrrPresentReadyAvailable = false;
         m_VrrFallbackReason = VrrFallbackReason::AdaptivePresentationUnavailable;
         queueRenderDeviceReset();
-        return 0; // Failure must never advertise GPU readiness.
+        return {0, false, true}; // Failure must never advertise GPU readiness.
     }
-    return LiGetMicroseconds() - startUs;
+    // The decode finished during this wait. A wake on the fence's event is
+    // the completion; the 1 ms polling fallback is not.
+    const uint64_t nowUs = LiGetMicroseconds();
+    return {nowUs - startUs, true, true, D3D11DecodeCompletion::resolve(
+        m_DecodeCompletionLog.completedUs(decodeBoundary),
+        SUCCEEDED(eventResult) && lastEventResult == WAIT_OBJECT_0, nowUs)};
+}
+
+void D3D11VARenderer::startDecodeCompletionWatch()
+{
+    if (isPyroWave() || m_DecodeCompletionThread.joinable() || m_DecodeD2RFence == nullptr ||
+            m_FenceType != SupportedFenceType::Monitored) {
+        return;
+    }
+
+    m_DecodeCompletionEvent = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    m_DecodeCompletionStopEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+    if (m_DecodeCompletionEvent == nullptr || m_DecodeCompletionStopEvent == nullptr) {
+        SDL_LogWarn(SDL_LOG_CATEGORY_APPLICATION,
+                    "D3D11 VRR could not create the decode-completion watch events: %lu",
+                    GetLastError());
+        stopDecodeCompletionWatch();
+        return;
+    }
+
+    // The thread owns a fence reference and copies of the handles, so it
+    // touches no renderer state other than the log.
+    m_DecodeCompletionThread = std::thread(
+        [fence = m_DecodeD2RFence, completion = m_DecodeCompletionEvent,
+         stop = m_DecodeCompletionStopEvent, log = &m_DecodeCompletionLog] {
+            // It runs for microseconds per frame, and its wake latency is the
+            // error of every timestamp it takes.
+            SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+            const HANDLE handles[] = { stop, completion };
+            D3D11DecodeCompletion::watch(*log, LiGetMicroseconds,
+                [&] { return static_cast<uint64_t>(fence->GetCompletedValue()); },
+                [&](uint64_t value) { return SUCCEEDED(fence->SetEventOnCompletion(value, completion)); },
+                [&] { return WaitForMultipleObjects(2, handles, FALSE, INFINITE) == WAIT_OBJECT_0 + 1; });
+        });
+}
+
+void D3D11VARenderer::stopDecodeCompletionWatch()
+{
+    if (m_DecodeCompletionThread.joinable()) {
+        SetEvent(m_DecodeCompletionStopEvent);
+        m_DecodeCompletionThread.join();
+    }
+    if (m_DecodeCompletionEvent != nullptr) {
+        CloseHandle(m_DecodeCompletionEvent);
+        m_DecodeCompletionEvent = nullptr;
+    }
+    if (m_DecodeCompletionStopEvent != nullptr) {
+        CloseHandle(m_DecodeCompletionStopEvent);
+        m_DecodeCompletionStopEvent = nullptr;
+    }
+    m_DecodeCompletionLog.clear();
 }
 
 bool D3D11VARenderer::renderPyroWaveVideo(AVFrame* frame, PyroWaveFrameRef* ref)
@@ -1392,7 +1451,7 @@ bool D3D11VARenderer::renderPyroWaveVideo(AVFrame* frame, PyroWaveFrameRef* ref)
     }
 
     // The GPU-side wait is the correctness mechanism; the CPU wait in
-    // waitForDecode() only provides the VRR readiness observation.
+    // observeDecodeReadiness() only provides the VRR readiness observation.
     if (!m_PyroWaveSurfaces->waitForDecode(m_RenderDeviceContext.Get(), ref)) {
         if (m_DecoderParams.enableVrr) {
             m_VrrPresentReadyAvailable = false;
@@ -1422,11 +1481,11 @@ bool D3D11VARenderer::renderPyroWaveVideo(AVFrame* frame, PyroWaveFrameRef* ref)
     return true;
 }
 
-uint64_t D3D11VARenderer::waitForPyroWaveDecode(const PyroWaveFrameRef* ref)
+VrrDecodeReadiness D3D11VARenderer::waitForPyroWaveDecode(const PyroWaveFrameRef* ref)
 {
     ID3D11Fence* fence = m_PyroWaveSurfaces ? m_PyroWaveSurfaces->decodeFence() : nullptr;
     if (fence == nullptr || m_VrrDecodeReadyEvent == nullptr) {
-        return 0;
+        return {0, false, true};
     }
 
     const uint64_t target = ref->decodeFenceValue;
@@ -1439,10 +1498,10 @@ uint64_t D3D11VARenderer::waitForPyroWaveDecode(const PyroWaveFrameRef* ref)
         m_VrrPresentReadyAvailable = false;
         m_VrrFallbackReason = VrrFallbackReason::AdaptivePresentationUnavailable;
         queueRenderDeviceReset();
-        return 0;
+        return {0, false, true};
     }
     if (completed >= target) {
-        return 0;
+        return {0, true, true};
     }
 
     // Vulkan signals this fence when the decode finishes; no D3D11 context
@@ -1468,9 +1527,9 @@ uint64_t D3D11VARenderer::waitForPyroWaveDecode(const PyroWaveFrameRef* ref)
         m_VrrPresentReadyAvailable = false;
         m_VrrFallbackReason = VrrFallbackReason::AdaptivePresentationUnavailable;
         queueRenderDeviceReset();
-        return 0; // Failure must never advertise GPU readiness.
+        return {0, false, true}; // Failure must never advertise GPU readiness.
     }
-    return LiGetMicroseconds() - startUs;
+    return {LiGetMicroseconds() - startUs, true, true};
 }
 
 IPyroWaveSurfacePool* D3D11VARenderer::getPyroWaveSurfacePool()
@@ -2618,6 +2677,7 @@ bool D3D11VARenderer::initializeVrrPresentReadyFence()
         return false;
     }
 
+    startDecodeCompletionWatch();
     return true;
 }
 
@@ -3357,6 +3417,7 @@ VrrPresentFeedback D3D11VARenderer::presentAdaptive(
         feedback.frameStatsQueryEndUs = LiGetMicroseconds();
     }
     feedback.frameStatsQueryResultValid = true;
+    feedback.frameStatsDisjoint = frameStatsResult == DXGI_ERROR_FRAME_STATISTICS_DISJOINT;
     feedback.frameStatsQueryResult =
         static_cast<int64_t>(frameStatsResult);
     const bool syncQpcTranslated =

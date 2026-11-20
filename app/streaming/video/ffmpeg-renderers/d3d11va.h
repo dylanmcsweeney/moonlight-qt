@@ -2,6 +2,8 @@
 
 #include "dxgipresent.h"
 #include "dxgiwaitable.h"
+#include "d3d11decodecompletion.h"
+#include <thread>
 #include "d3d11composition.h"
 #include "d3d11pyrowave.h"
 #include "ivrrframepresenter.h"
@@ -35,9 +37,10 @@ public:
     // DXGI can switch to interval one; composition always provides native
     // presentation ordering. Both can honor a protected slot without a CPU floor.
     virtual bool canLatchAdaptivePresent() const override { return true; }
+    bool alwaysSynchronizesAdaptivePresent() const override { return m_CompositionPresenter.active(); }
     virtual VrrFallbackReason checkSupport() const override;
     virtual uint64_t captureDecodeBoundary() override;
-    uint64_t waitForDecode(AVFrame* frame, uint64_t decodeBoundary) override;
+    VrrDecodeReadiness observeDecodeReadiness(AVFrame* frame, uint64_t decodeBoundary) override;
     virtual VrrPrepareResult prepareFrame(AVFrame* frame,
                                           uint64_t decodeBoundary) override;
     virtual VrrPresentFeedback presentAdaptive(
@@ -108,7 +111,7 @@ private:
     void bindVideoVertexBuffer(bool frameChanged, AVFrame* frame);
     bool renderVideo(AVFrame* frame, uint64_t decodeBoundary = 0);
     bool renderPyroWaveVideo(AVFrame* frame, PyroWaveFrameRef* ref);
-    uint64_t waitForPyroWaveDecode(const PyroWaveFrameRef* ref);
+    VrrDecodeReadiness waitForPyroWaveDecode(const PyroWaveFrameRef* ref);
     bool isPyroWave() const { return (m_DecoderParams.videoFormat & VIDEO_FORMAT_MASK_PYROWAVE) != 0; }
     bool checkDecoderSupport(IDXGIAdapter* adapter);
     bool createDeviceByAdapterIndex(int adapterIndex, bool* adapterNotFound = nullptr);
@@ -233,6 +236,12 @@ private:
     UINT64 m_VrrPresentReadyFenceValue;
     HANDLE m_VrrPresentReadyFenceEvent;
     HANDLE m_VrrDecodeReadyEvent;
+    void startDecodeCompletionWatch();
+    void stopDecodeCompletionWatch();
+    D3D11DecodeCompletion::Log m_DecodeCompletionLog;
+    HANDLE m_DecodeCompletionEvent = nullptr;
+    HANDLE m_DecodeCompletionStopEvent = nullptr;
+    std::thread m_DecodeCompletionThread;
     bool m_VrrPresentReadyAvailable;
     bool m_VrrGpuReadyAttempted;
     bool m_VrrGpuReadySignalResultValid;

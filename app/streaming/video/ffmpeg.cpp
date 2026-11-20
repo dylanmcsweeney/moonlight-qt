@@ -1,5 +1,6 @@
 #include <Limelight.h>
 #include "ffmpeg.h"
+#include "performancestats.h"
 #include "utils.h"
 #include "streaming/session.h"
 #include "diagnostics/gputrace.h"
@@ -348,6 +349,7 @@ void FFmpegVideoDecoder::reset()
     m_FrameInfoQueue.clear();
     m_FrameSubmitTimeQueue.clear();
     m_FrameDecodeHoldQueue.clear();
+    m_FrameLostPacketsQueue.clear();
 
     while (!m_PyroWaveOutput.isEmpty()) {
         AVFrame* frame = m_PyroWaveOutput.dequeue();
@@ -1017,6 +1019,7 @@ void FFmpegVideoDecoder::addVideoStats(VIDEO_STATS& src, VIDEO_STATS& dst)
         dst.vrrGuardUs = src.vrrGuardUs;
         dst.vrrSourcePeriodUs = src.vrrSourcePeriodUs;
         dst.vrrAppliedBufferUs = src.vrrAppliedBufferUs;
+        dst.vrrAppliedSmoothingUs = src.vrrAppliedSmoothingUs;
         dst.vrrBufferCapUs = src.vrrBufferCapUs;
         dst.vrrGpuReadinessLeadUs = src.vrrGpuReadinessLeadUs;
         dst.vrrPrepareLatenessP50Us = src.vrrPrepareLatenessP50Us;
@@ -1176,6 +1179,7 @@ void FFmpegVideoDecoder::syncPacerTelemetry()
         m_ActiveWndVideoStats.vrrGuardUs = snapshot.vrrGuardUs;
         m_ActiveWndVideoStats.vrrSourcePeriodUs = snapshot.vrrSourcePeriodUs;
         m_ActiveWndVideoStats.vrrAppliedBufferUs = snapshot.vrrAppliedBufferUs;
+        m_ActiveWndVideoStats.vrrAppliedSmoothingUs = snapshot.vrrAppliedSmoothingUs;
         m_ActiveWndVideoStats.vrrBufferCapUs = snapshot.vrrBufferCapUs;
         m_ActiveWndVideoStats.vrrGpuReadinessLeadUs = snapshot.vrrGpuReadinessLeadUs;
         m_ActiveWndVideoStats.vrrPrepareLatenessP50Us =
@@ -1442,6 +1446,24 @@ void FFmpegVideoDecoder::stringifyVideoStats(VIDEO_STATS& stats, char* output, i
             stats.vrrPacingDroppedFrames != 0 ||
             stats.vrrPresentFailedFrames != 0 ||
             stats.vrrPresentCancelledFrames != 0) {
+        if (!advancedStats && stats.vrrReadiness.interval.inputPercentileEnabled) {
+            const auto& interval = stats.vrrReadiness.interval;
+            PerformanceStats::Snapshot vrr;
+            vrr.vrr = stats.vrrTelemetryActive;
+            vrr.adaptive = interval.inputPercentileEnabled;
+            vrr.atLimit = stats.vrrBufferAtLimit;
+            vrr.bufferUs = stats.vrrAppliedBufferUs;
+            vrr.smoothingUs = stats.vrrAppliedSmoothingUs;
+            vrr.targetPpm = stats.vrrOnTimeTargetPerMillion;
+            vrr.toleranceUs = interval.toleranceUs;
+            vrr.nowUs = LiGetMicroseconds();
+            vrr.input = interval.inputPercentile;
+            vrr.clientTimingValid = stats.vrrReadiness.intervalPolicy && interval.evaluatedUs;
+            vrr.clientTimingPercent = vrr.clientTimingValid ? interval.qualityPercent() : 0;
+            vrr.present = interval.present;
+            snprintf(&output[offset], length - offset, "%s", PerformanceStats::formatVrr(vrr).c_str());
+            return;
+        }
         if (advancedStats && stats.vrrStateSequence && stats.vrrReadiness.intervalPolicy) {
             const auto& interval = stats.vrrReadiness.interval;
             const auto& update = interval.update;
@@ -2868,6 +2890,8 @@ void FFmpegVideoDecoder::decoderThreadProc()
                     if (!m_FrameDecodeHoldQueue.isEmpty()) {
                         m_FrameDecodeHoldQueue.dequeue();
                     }
+                    const uint32_t lostPackets = m_FrameLostPacketsQueue.isEmpty() ?
+                        0 : m_FrameLostPacketsQueue.dequeue();
 
                     m_ActiveWndVideoStats.decodedFrames++;
 
@@ -2882,6 +2906,7 @@ void FFmpegVideoDecoder::decoderThreadProc()
                                                        reassembledUs,
                                                        decodeSubmitUs);
                         pacedFrame.setDecodeHoldUs(decodeHoldUs);
+                        pacedFrame.setLostPackets(lostPackets);
 #ifdef HAVE_PYROWAVE
                         // Shared-surface output (Linux Vulkan, Windows D3D11
                         // interop) returns at submission, not completion.
@@ -2980,17 +3005,17 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
 
     // Missing detail can shimmer without dropping a frame. Count every
     // delivered PyroWave packet before the decoder can shed a stale frame.
+    uint64_t totalPackets = 0, lostPackets = 0;
+    if (m_PyroWaveActive) {
+        // Feed both the overlay and the timing learner from the same frame.
+        for (auto* packet = du->bufferList; packet; packet = packet->next) {
+            ++totalPackets;
+            lostPackets += packet->bufferType == BUFFER_TYPE_LOST;
+        }
+    }
     if (m_PyroWaveActive && !m_TestOnly) {
         auto* session = Session::get();
         const bool active = session->clientPacingWarningsEnabled();
-        uint64_t totalPackets = 0, lostPackets = 0;
-        if (active) {
-            // Depacketization keeps a placeholder for each hole FEC could not recover.
-            for (auto* packet = du->bufferList; packet; packet = packet->next) {
-                ++totalPackets;
-                lostPackets += packet->bufferType == BUFFER_TYPE_LOST;
-            }
-        }
         const bool wasVisible = m_PyroWavePacketLossWarning.isVisible();
         const bool visible = m_PyroWavePacketLossWarning.observe(LiGetMicroseconds(), active, totalPackets, lostPackets);
         if (visible != wasVisible) {
@@ -3143,6 +3168,8 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
             m_FrameInfoQueue.enqueue(*du);
             m_FrameSubmitTimeQueue.enqueue(decodeSubmitUs);
             m_FrameDecodeHoldQueue.enqueue(decodeHoldUs);
+            m_FrameLostPacketsQueue.enqueue(static_cast<uint32_t>(
+                (std::min)(lostPackets, uint64_t(UINT32_MAX))));
             m_FramesIn++;
         }
         return DR_OK;
@@ -3181,6 +3208,7 @@ int FFmpegVideoDecoder::submitDecodeUnit(PDECODE_UNIT du)
     m_FrameInfoQueue.enqueue(*du);
     m_FrameSubmitTimeQueue.enqueue(decodeSubmitUs);
     m_FrameDecodeHoldQueue.enqueue(0);
+    m_FrameLostPacketsQueue.enqueue(0);
 
     m_FramesIn++;
     return DR_OK;

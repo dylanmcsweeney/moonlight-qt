@@ -73,3 +73,28 @@ linux:packagesExist(wayland-client wayland-server) {
     gamescoperepaint.file = $$PWD/gamescoperepaint.pro
     SUBDIRS += gamescoperepaint
 }
+
+bufferregressions.file = $$PWD/bufferregressions.pro
+SUBDIRS += bufferregressions
+inputaccounting.file = $$PWD/inputaccounting.pro
+SUBDIRS += inputaccounting
+inputgoalintegration.file = $$PWD/inputgoalintegration.pro
+SUBDIRS += inputgoalintegration
+intervalpolicybaseline.file = $$PWD/intervalpolicybaseline.pro
+SUBDIRS += intervalpolicybaseline
+phasetrajectory.file = $$PWD/phasetrajectory.pro
+SUBDIRS += phasetrajectory
+productionpolicybaseline.file = $$PWD/productionpolicybaseline.pro
+SUBDIRS += productionpolicybaseline
+receivedriftclock.file = $$PWD/receivedriftclock.pro
+SUBDIRS += receivedriftclock
+rollingquantile.file = $$PWD/rollingquantile.pro
+SUBDIRS += rollingquantile
+sourcegapsmoothing.file = $$PWD/sourcegapsmoothing.pro
+SUBDIRS += sourcegapsmoothing
+tracemetrics.file = $$PWD/tracemetrics.pro
+SUBDIRS += tracemetrics
+vrrcacheidentity.file = $$PWD/vrrcacheidentity.pro
+SUBDIRS += vrrcacheidentity
+performancestats.file = $$PWD/performancestats.pro
+SUBDIRS += performancestats

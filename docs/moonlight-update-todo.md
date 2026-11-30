@@ -1,8 +1,13 @@
 # Moonlight update TODO
 
-Last reviewed: November 20, 2026. This is a review and integration queue, not approval to apply every listed commit unchanged.
+Last reviewed: November 30, 2026. This is a review and integration queue, not approval to apply every listed commit unchanged.
 
-The two cumulative Windows test builds are recorded in the [versioned build index](versioned-test-builds.md).
+The cumulative Windows test builds are recorded in the [versioned build index](versioned-test-builds.md).
+
+## Deferred keyboard features
+
+- [ ] Add an opt-in per-PC setting to reverse unambiguous swaps in the Windows client’s registry `Scancode Map` for a stream. The double-remap hypothesis is that the VHF virtual keyboard goes through the host’s map after Moonlight receives the client’s already-mapped event. The observed Ctrl/Caps Lock swap works with the host’s Windows SendInput backend. Read the client map at stream startup, handle extended scan codes, and keep press/release and modifier accounting consistent. Leave disabled keys, ambiguous mappings and the local Windows keyboard state alone. Compare VHF and SendInput with matching and different client/host maps.
+- [ ] Add an explicit hotkey for paced clipboard typing. Start with the existing Unicode text path and define any layout-aware key-event mode separately for applications that require actual key presses. Consider user-defined key/chord/delay macros afterward. Cancel generated input on focus loss or disconnect and release any generated keys still held.
 
 ## First batch — November 13, 2026
 
@@ -110,7 +115,7 @@ The two cumulative Windows test builds are recorded in the [versioned build inde
 - [ ] Review libplacebo missing-swapchain/decode-queue error handling (`ac296864`) and internally synchronized queues (`3fead131`) against Nonary's rendering and the selected libplacebo version. Error handling is applied in `03e045e7`; internally synchronized queues remain deferred with the dependency refresh.
 - [ ] Plan a consistent FFmpeg/libplacebo/SDL/Qt/OpenSSL dependency set; do not stack historical dependency bumps mechanically.
 - [ ] Review OpenSSL startup/CFG fixes (`b78956db`, `8ec57251`), Qt TLS backend deployment (`b0af84ea`) and OpenSSL 4.1 API compatibility (`31780228`) against that chosen set.
-- [ ] Review qmdnsengine discovery update (`1da6ff43`) and confirm whether the required changes are already present.
+- [x] Confirmed qmdnsengine is already at `920c097ffa742e2968290f15d4dde6693aec02e5`, the exact revision selected by `1da6ff43`.
 - [ ] Retain MSVC toolchain consistency and the existing Qt-before-deploy DLL search order for tests; verify the actual packaged artifacts.
 
 ## 5. Platform coverage and maintenance dispositions
@@ -246,7 +251,7 @@ Grouped review inventory, not a claim that every unmarked commit should be cherr
 ### Dependency / TLS deployment / build baseline
 
 - [ ] [`b5d7f3b9`](https://github.com/moonlight-stream/moonlight-qt/commit/b5d7f3b9) — Update Windows, macOS, and AppImage dependencies
-- [ ] [`1da6ff43`](https://github.com/moonlight-stream/moonlight-qt/commit/1da6ff43) — Update qmdnsengine submodule with latest upstream changes
+- [x] [`1da6ff43`](https://github.com/moonlight-stream/moonlight-qt/commit/1da6ff43) — Already at the same qmdnsengine revision
 - [ ] [`1c8b23c7`](https://github.com/moonlight-stream/moonlight-qt/commit/1c8b23c7) — Update dependencies
 - [ ] [`0eff3b9b`](https://github.com/moonlight-stream/moonlight-qt/commit/0eff3b9b) — Update CI builds to Qt 6.11.2
 - [ ] [`c045ae89`](https://github.com/moonlight-stream/moonlight-qt/commit/c045ae89) — Update to SDL 3.4.16
@@ -256,8 +261,8 @@ Grouped review inventory, not a claim that every unmarked commit should be cherr
 - [ ] [`b78956db`](https://github.com/moonlight-stream/moonlight-qt/commit/b78956db) — Update SDL to 383fb13 and disable CFG for OpenSSL
 - [ ] [`8ec57251`](https://github.com/moonlight-stream/moonlight-qt/commit/8ec57251) — Fix CFG violation on startup in OpenSSL
 - [ ] [`6e699e4d`](https://github.com/moonlight-stream/moonlight-qt/commit/6e699e4d) — Update libplacebo, sdl2-compat, and SDL3
-- [ ] [`32c6ab6e`](https://github.com/moonlight-stream/moonlight-qt/commit/32c6ab6e) — Update Windows CI to Qt 6.12
-- [ ] [`b0af84ea`](https://github.com/moonlight-stream/moonlight-qt/commit/b0af84ea) — Deploy the OpenSSL TLS backend for Qt
+- [x] [`32c6ab6e`](https://github.com/moonlight-stream/moonlight-qt/commit/32c6ab6e) — Windows CI and versioned packaging use Qt 6.12 starting with 7.1.1.8.
+- [x] [`b0af84ea`](https://github.com/moonlight-stream/moonlight-qt/commit/b0af84ea) — Existing Windows packaging explicitly deploys the selected Qt kit’s OpenSSL plugin.
 - [ ] [`31780228`](https://github.com/moonlight-stream/moonlight-qt/commit/31780228) — Remove use of deprecated functions in OpenSSL 4.1
 - [ ] [`8cfc9437`](https://github.com/moonlight-stream/moonlight-qt/commit/8cfc9437) — Update SDL3, sdl2-compat, and libplacebo
 - [ ] [`966638f9`](https://github.com/moonlight-stream/moonlight-qt/commit/966638f9) — Remove libplacebo patch that's no longer needed

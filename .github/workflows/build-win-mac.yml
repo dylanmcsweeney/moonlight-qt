@@ -32,8 +32,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: ${{ fromJSON(inputs.build_macos && '["windows-2025", "macos-26"]' || '["windows-2025"]') }}
-        qt_version: ['6.11.1']
+        include: ${{ fromJSON(inputs.build_macos && '[{"os":"windows-2025","qt_version":"6.12.0"},{"os":"macos-26","qt_version":"6.11.1"}]' || '[{"os":"windows-2025","qt_version":"6.12.0"}]') }}
 
     runs-on: ${{ matrix.os }}
 

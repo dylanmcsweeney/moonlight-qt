@@ -22,7 +22,7 @@ param(
 
     [string] $DeployDir,
     [string] $OutputDirectory,
-    [string] $QtRoot = 'C:\local\programs\Qt\6.11.1\msvc2022_64',
+    [string] $QtRoot = 'C:\local\programs\Qt\6.12.0\msvc2022_64',
     [string] $VisualStudioRoot = 'C:\Program Files\Microsoft Visual Studio\18\Community',
     [string] $DxCDirectory = 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.28000.0\x64'
 )

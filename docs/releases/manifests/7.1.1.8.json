@@ -1,0 +1,33 @@
+{
+  "msiFile": "MoonlightSetup-x64-7.1.1.8.msi",
+  "msiSha256": "3d935935987a4ae70d96c7a4f6d62cc09806404a10f289b8d14a3793fd6ba699",
+  "exeSha256": "d6631c66878b97de77e051a3600bc70c6f1e22e9e7d80c82c5aa923244c4a2d4",
+  "version": "7.1.1.8",
+  "executable": {
+    "fileVersion": "7.1.1.8",
+    "productVersion": "7.1.1.8"
+  },
+  "msiProperties": {
+    "ProductVersion": "7.1.1.8",
+    "ProductCode": "{0A447C88-934F-4E38-AB9F-653831E9CF30}",
+    "UpgradeCode": "{5C09F94E-F809-4C6A-9B7B-597C99F041FE}"
+  },
+  "source": {
+    "revision": "e74240562dea3fad11267227db78986ffd75251c",
+    "trackedClean": true,
+    "trackedStatus": ""
+  },
+  "build": {
+    "architecture": "x64",
+    "configuration": "release",
+    "buildDirectory": "C:\\local\\code\\3rdparty\\moonlight-qt_nonary\\build\\series-7.1.1.8-x64-release",
+    "dependencyDirectory": "C:\\local\\code\\3rdparty\\moonlight-qt_nonary\\build\\series-7.1.1.8-x64-release\\msi-deploy-7.1.1.8",
+    "qtRoot": "C:\\local\\programs\\Qt\\6.12.0\\msvc2022_64",
+    "windeployqt": "C:\\local\\programs\\Qt\\6.12.0\\msvc2022_64\\bin\\windeployqt.exe",
+    "msbuild": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\MSBuild\\Current\\Bin\\MSBuild.exe",
+    "vcRuntimeDirectory": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Redist\\MSVC\\14.52.37025\\x64\\Microsoft.VC145.CRT",
+    "dxcDirectory": "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.28000.0\\x64",
+    "libraryDllCount": 13,
+    "vcRuntimeDllCount": 10
+  }
+}

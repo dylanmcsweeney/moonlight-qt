@@ -101,7 +101,8 @@ The cumulative Windows test builds are recorded in the [versioned build index](v
 - [x] Review dialog controller-focus and dialog-first Back/Escape handling (`d0b9edb9`, `f1bd296e`), preserving our custom dialogs and settings-access checks. Adapted in `03e045e7`; Basic and Material regression suites passed.
 - [x] Review nonfatal host warnings (`3ae5f3b0`, `d54e6c04`). Applied in `58ae53b9` for 7.1.1.1; parser/overlay tests and independent review passed. These improve diagnostics and do not repair host display topology.
 - [x] Review paired-host sleep actions (`696afb07`) as an optional user-visible feature, including confirmation/capability behavior. Applied in `1b13be23` for 7.1.1.1; loopback TLS and real-QML tests passed, with live sleep/wake remaining interactive validation.
-- [ ] Review DualSense waveform/speaker and Steam Controller 2026 support as separate input features, including device lifetime and core ABI dependencies.
+- [x] Adapted DualSense waveform, USB speaker and owner-lifetime fixes from daily.200 in [7.1.1.10](releases/7.1.1.10.md). Real controller and host validation remains open.
+- [ ] Review Steam Controller 2026 direct HID (`e6cd0ce7`) separately. Basic identification is already available. The direct driver adds six settings, its own input threads and USB/puck behavior that needs controller and compatible-host testing.
 - [x] Integrated Nonary core sync `4c05b34e` and MSVC atomics companion `f586143c` in `c7a25f5f`.
 - [x] Reviewed final core source for the frame-loss behaviors from `14c26d8c` and the later updates `dc92b6d2` and `8016954c`. See the [second build record](releases/7.1.1.2.md).
 - [ ] Verify per-PC persistence/equality/copy paths for every new setting, plus settings concurrency, PyroWave framing/transport/decoder tests, applicable VRR tests, a consistent-toolchain release build and portable deployment.
@@ -112,7 +113,7 @@ The cumulative Windows test builds are recorded in the [versioned build index](v
 - [x] Integrated the coordinated color-range set (`2bea406f`, `a903c5ce`, `4570fba8`, `3f26217d`, `b2f0828d`, `c1623ff4`, `7cf8b46c`) with the supporting Windows FFmpeg fix (`2e13ed99`) in [7.1.1.7](releases/7.1.1.7.md).
 - [ ] Verify black/white levels, SDR/HDR, full/limited ranges, 8/10-bit and supported 4:2:0/4:4:4 combinations on the relevant renderers. Preserve PyroWave's format handling.
 - [x] Review CUDA NV12-only format rejection and unbound-texture guards (`aa54ba2a`, `a6276aa8`). Applied in `03e045e7`; fallback selection source-reviewed. Actual CUDA fallback remains a hardware test.
-- [ ] Review libplacebo missing-swapchain/decode-queue error handling (`ac296864`) and internally synchronized queues (`3fead131`) against Nonary's rendering and the selected libplacebo version. Error handling is applied in `03e045e7`; internally synchronized queues remain deferred with the dependency refresh.
+- [ ] Review libplacebo internally synchronized queues (`3fead131`) against FFmpeg queue sharing, Nonary's PyroWave device feature chain and Gamescope. [7.1.1.9](releases/7.1.1.9.md) updates the Windows ABI and keeps the current queue policy. The error handling from `ac296864` is already in `03e045e7`.
 - [x] Windows x64 uses Qt 6.12.0 from [7.1.1.8](releases/7.1.1.8.md) and the complete v20.1 Windows bundle from [7.1.1.9](releases/7.1.1.9.md).
 - [x] The Windows bundle includes the later OpenSSL startup fixes (`b78956db`, `8ec57251`), and the packages already deploy the Qt OpenSSL backend (`b0af84ea`). Review `31780228` again when moving to OpenSSL 4.1. This bundle uses 3.6.5.
 - [x] Confirmed qmdnsengine is already at `920c097ffa742e2968290f15d4dde6693aec02e5`, the exact revision selected by `1da6ff43`.
@@ -130,6 +131,13 @@ These remain consideration items even when our immediate release is Windows-only
 - [ ] Decide deliberately on the original upstream default-resolution change (`018c851e`). Preserve fork defaults unless there is an explicit product decision to change them.
 - [ ] Retain our own version/release notes rather than importing upstream release metadata (`e8fefc8c`).
 - [ ] Record the final applied/already-equivalent/deferred/inapplicable outcomes, validation and release notes. Commit/version/push at the agreed release boundary.
+
+## Windows test series follow-up
+
+- [ ] Use 7.1.1.8 to isolate Qt startup, discovery and host pairing effects. Use 7.1.1.9 to check D3D11/PyroWave, Vulkan and HDR against the updated DLLs. Use 7.1.1.10 for the combined smoke test and physical controller validation.
+- [ ] Keep additional PyroWave UDP measurement, measured pacing and compression together for a compatible-host test. The current series retains the calibration and wire-budget work from 7.1.1.4 and the earlier receiver changes.
+- [ ] Revisit custom VRR timing and native composition cadence after a live 7.1.1.6 through 7.1.1.10 comparison. The existing buffer and D3D11 decode-timing fixes are already in the series.
+- [ ] Validate ARM64 compiler flags and Linux/macOS changes with their platform builds. Review the signing and Installer warning work at the release boundary.
 
 ## Original-upstream commit inventory
 

@@ -1,4 +1,5 @@
 #include "Limelight-internal.h"
+#include "ControllerSpeakerPcm.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -67,6 +68,47 @@ static char* generateSdp(int format) {
     return sdp;
 }
 
+static void speakerCallback(uint16_t controller, uint64_t owner,
+                            uint32_t generation, uint32_t sequence,
+                            uint64_t position, uint16_t flags,
+                            const uint8_t* pcm, uint16_t frames) {
+    (void)controller; (void)owner; (void)generation; (void)sequence;
+    (void)position; (void)flags; (void)pcm; (void)frames;
+    EXPECT(false, "SDP generation must not invoke the speaker renderer");
+}
+
+static void checkSpeakerNegotiation(void) {
+    const char* attribute = "a=x-ml-general.featureFlags:";
+    const uint32_t baseFlags = ML_FF_FEC_STATUS | ML_FF_SESSION_ID_V1;
+    for (int step = 0; step < 3; step++) {
+        ControllerSpeakerPcmCallback = step == 1 ? speakerCallback : NULL;
+        char* sdp = generateSdp(VIDEO_FORMAT_H264);
+        if (sdp == NULL) continue;
+        const char* line = strstr(sdp, attribute);
+        EXPECT(line != NULL, "Sunshine SDP contains client capabilities");
+        if (line != NULL) {
+            const char* value = line + strlen(attribute);
+            char* end = NULL;
+            const unsigned long flags = strtoul(value, &end, 10);
+            EXPECT(end != value && *end == ' ' &&
+                   flags == (baseFlags | (step == 1 ? ML_FF_CONTROLLER_SPEAKER_PCM : 0)),
+                   "Speaker capability follows renderer registration");
+        }
+        free(sdp);
+    }
+
+    AppVersionQuad[3] = 0;
+    ControllerSpeakerPcmCallback = speakerCallback;
+    char* sdp = generateSdp(VIDEO_FORMAT_H264);
+    if (sdp != NULL) {
+        EXPECT(strstr(sdp, attribute) == NULL,
+               "Non-Sunshine hosts do not receive Sunshine speaker capabilities");
+        free(sdp);
+    }
+    AppVersionQuad[3] = -1;
+    ControllerSpeakerPcmCallback = NULL;
+}
+
 int main(void) {
     const int pyrowaveFormats[] = {
         VIDEO_FORMAT_PYROWAVE, VIDEO_FORMAT_PYROWAVE_444,
@@ -74,6 +116,8 @@ int main(void) {
     };
     const int fallbackFormats[] = {VIDEO_FORMAT_H264, VIDEO_FORMAT_H265, VIDEO_FORMAT_AV1_MAIN8};
     unsigned int i;
+
+    checkSpeakerNegotiation();
 
     for (i = 0; i < sizeof(pyrowaveFormats) / sizeof(pyrowaveFormats[0]); i++) {
         char* normal = generateSdp(pyrowaveFormats[i]);
@@ -100,6 +144,6 @@ int main(void) {
     }
 
     if (failures != 0) return 1;
-    puts("PyroWave default SDP negotiation checks passed");
+    puts("PyroWave default and controller speaker SDP negotiation checks passed");
     return 0;
 }

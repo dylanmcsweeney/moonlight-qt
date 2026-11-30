@@ -30,3 +30,5 @@ Artifact manifests are added after successful MSI assembly. Remaining integratio
 - [7.1.1.8](releases/7.1.1.8.md) updates the Windows Qt and TLS runtime.
 
 - [7.1.1.9](releases/7.1.1.9.md) updates the matched Windows FFmpeg, libplacebo, SDL and OpenSSL bundle.
+
+- [7.1.1.10](releases/7.1.1.10.md) enables Windows DualSense waveform feedback and USB speaker output with compatible hosts.

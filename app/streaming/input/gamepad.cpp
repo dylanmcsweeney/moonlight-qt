@@ -1,4 +1,5 @@
 #include <ControllerHaptics.h>
+#include <ControllerSpeakerPcm.h>
 #include "streaming/session.h"
 
 #include <Limelight.h>
@@ -568,11 +569,19 @@ void SdlInputHandler::sendControllerArrival(GamepadState* state)
     uint8_t type = moonlightControllerType(state->controller);
 
     if (state->hapticsAttached) capabilities |= LI_CCAP_HAPTICS_PCM;
+    uint64_t speakerOwner = 0;
+    if (state->speakerPcmAttached && type == LI_CTYPE_PS) {
+        speakerOwner = DualSenseHaptics::speakerOwner(state->index);
+        if (speakerOwner) {
+            capabilities |= LI_CCAP_PS_SPEAKER_PCM;
+        }
+    }
 
     SDL_LogInfo(SDL_LOG_CATEGORY_APPLICATION,
                 "Sending controller arrival: player %d type %u caps 0x%x buttons 0x%x",
                 state->index, type, capabilities, supportedButtonFlags);
-    LiSendControllerArrivalEvent(state->index, m_GamepadMask, type, supportedButtonFlags, capabilities);
+    LiSendControllerSpeakerArrivalEvent(state->index, m_GamepadMask, type,
+                                        supportedButtonFlags, capabilities, speakerOwner);
 #else
     Q_UNUSED(state);
 #endif
@@ -751,6 +760,8 @@ void SdlInputHandler::handleControllerDeviceEvent(SDL_ControllerDeviceEvent* eve
         }
 
         state->hapticsAttached = DualSenseHaptics::attach(state->index, state->controller);
+        state->speakerPcmAttached = state->hapticsAttached &&
+                                    DualSenseHaptics::speakerReady(state->index);
 
         // Add this gamepad to the gamepad mask
         if (m_MultiController) {

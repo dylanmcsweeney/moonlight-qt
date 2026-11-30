@@ -135,6 +135,7 @@ These remain consideration items even when our immediate release is Windows-only
 ## Windows test series follow-up
 
 - [ ] Use 7.1.1.8 to isolate Qt startup, discovery and host pairing effects. Use 7.1.1.9 to check D3D11/PyroWave, Vulkan and HDR against the updated DLLs. Use 7.1.1.10 for the combined smoke test and physical controller validation.
+- [ ] Recheck VRR cadence on the live Windows stream. The synthetic Metal latch-mode check failed on 7.1.1.7 and 7.1.1.10, and one-period queue timing was inconsistent with v20.1. See the [7.1.1.10 validation notes](releases/7.1.1.10.md#validation).
 - [ ] Keep additional PyroWave UDP measurement, measured pacing and compression together for a compatible-host test. The current series retains the calibration and wire-budget work from 7.1.1.4 and the earlier receiver changes.
 - [ ] Revisit custom VRR timing and native composition cadence after a live 7.1.1.6 through 7.1.1.10 comparison. The existing buffer and D3D11 decode-timing fixes are already in the series.
 - [ ] Validate ARM64 compiler flags and Linux/macOS changes with their platform builds. Review the signing and Installer warning work at the release boundary.

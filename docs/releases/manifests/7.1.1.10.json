@@ -1,0 +1,51 @@
+{
+  "msiFile": "MoonlightSetup-x64-7.1.1.10.msi",
+  "msiSha256": "4359a81e048d3c7ef6db322183e7a8a17256570c384d5469609bf613d25147eb",
+  "exeSha256": "5e4835ebdfa0e3a1c5bb7888d7088db8942134ce0116a1589b0093764d36d4ec",
+  "version": "7.1.1.10",
+  "executable": {
+    "fileVersion": "7.1.1.10",
+    "productVersion": "7.1.1.10"
+  },
+  "msiProperties": {
+    "ProductVersion": "7.1.1.10",
+    "ProductCode": "{24DF2FF4-D596-4E38-8D31-4B6078E95B01}",
+    "UpgradeCode": "{5C09F94E-F809-4C6A-9B7B-597C99F041FE}"
+  },
+  "source": {
+    "revision": "b0e87d382bd3c6bae2d31136598ba002d17dadff",
+    "trackedClean": true,
+    "trackedStatus": ""
+  },
+  "build": {
+    "architecture": "x64",
+    "configuration": "release",
+    "buildDirectory": "C:\\local\\code\\3rdparty\\moonlight-qt_nonary\\build\\series-7.1.1.10-x64-release",
+    "dependencyDirectory": "C:\\local\\code\\3rdparty\\moonlight-qt_nonary\\build\\series-7.1.1.10-x64-release\\msi-deploy-7.1.1.10",
+    "qtRoot": "C:\\local\\programs\\Qt\\6.12.0\\msvc2022_64",
+    "windeployqt": "C:\\local\\programs\\Qt\\6.12.0\\msvc2022_64\\bin\\windeployqt.exe",
+    "msbuild": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\MSBuild\\Current\\Bin\\MSBuild.exe",
+    "vcRuntimeDirectory": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Redist\\MSVC\\14.52.37025\\x64\\Microsoft.VC145.CRT",
+    "dxcDirectory": "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.28000.0\\x64",
+    "libraryDllCount": 13,
+    "vcRuntimeDllCount": 10
+  },
+  "windowsPrebuilts": {
+    "tag": "v20.1",
+    "x64Sha256": "5fc9f15fc61d8346ec44981127a39f3fe546afec1d7bc7858218eba2e3b0c646",
+    "arm64Sha256": "0bf846fb960052b3f4ae4a0a71436cbc24c8b90a2dca28cc3212798792568fe4"
+  },
+  "validation": {
+    "extractedFileCount": 1434,
+    "extractedExeHashMatches": true,
+    "payloadPathsMatchPrior": true,
+    "allPrebuiltDllHashesMatch": true,
+    "headlessSmokeExitCode": 0,
+    "headlessSmokeStderrBytes": 0,
+    "tlsRuntime": "OpenSSL 3.6.5",
+    "vrrFullWorkerPassed": false,
+    "vrrOtherSuitesPassed": 26,
+    "vrrExactReplaysPassed": 4,
+    "vrrCorruptControlsRejected": 3
+  }
+}

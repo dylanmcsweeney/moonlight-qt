@@ -28,3 +28,5 @@ Artifact manifests are added after successful MSI assembly. Remaining integratio
 - [7.1.1.7](releases/7.1.1.7.md) updates renderer color-range handling and the matching Windows media libraries.
 
 - [7.1.1.8](releases/7.1.1.8.md) updates the Windows Qt and TLS runtime.
+
+- [7.1.1.9](releases/7.1.1.9.md) updates the matched Windows FFmpeg, libplacebo, SDL and OpenSSL bundle.

@@ -113,8 +113,8 @@ The cumulative Windows test builds are recorded in the [versioned build index](v
 - [ ] Verify black/white levels, SDR/HDR, full/limited ranges, 8/10-bit and supported 4:2:0/4:4:4 combinations on the relevant renderers. Preserve PyroWave's format handling.
 - [x] Review CUDA NV12-only format rejection and unbound-texture guards (`aa54ba2a`, `a6276aa8`). Applied in `03e045e7`; fallback selection source-reviewed. Actual CUDA fallback remains a hardware test.
 - [ ] Review libplacebo missing-swapchain/decode-queue error handling (`ac296864`) and internally synchronized queues (`3fead131`) against Nonary's rendering and the selected libplacebo version. Error handling is applied in `03e045e7`; internally synchronized queues remain deferred with the dependency refresh.
-- [ ] Plan a consistent FFmpeg/libplacebo/SDL/Qt/OpenSSL dependency set; do not stack historical dependency bumps mechanically.
-- [ ] Review OpenSSL startup/CFG fixes (`b78956db`, `8ec57251`), Qt TLS backend deployment (`b0af84ea`) and OpenSSL 4.1 API compatibility (`31780228`) against that chosen set.
+- [x] Windows x64 uses Qt 6.12.0 from [7.1.1.8](releases/7.1.1.8.md) and the complete v20.1 Windows bundle from [7.1.1.9](releases/7.1.1.9.md).
+- [x] The Windows bundle includes the later OpenSSL startup fixes (`b78956db`, `8ec57251`), and the packages already deploy the Qt OpenSSL backend (`b0af84ea`). Review `31780228` again when moving to OpenSSL 4.1. This bundle uses 3.6.5.
 - [x] Confirmed qmdnsengine is already at `920c097ffa742e2968290f15d4dde6693aec02e5`, the exact revision selected by `1da6ff43`.
 - [ ] Retain MSVC toolchain consistency and the existing Qt-before-deploy DLL search order for tests; verify the actual packaged artifacts.
 
@@ -257,14 +257,14 @@ Grouped review inventory, not a claim that every unmarked commit should be cherr
 - [ ] [`c045ae89`](https://github.com/moonlight-stream/moonlight-qt/commit/c045ae89) — Update to SDL 3.4.16
 - [ ] [`ec71a4f5`](https://github.com/moonlight-stream/moonlight-qt/commit/ec71a4f5) — Update SDL3 in AppImage to fix several X11 issues
 - [ ] [`49bf1e80`](https://github.com/moonlight-stream/moonlight-qt/commit/49bf1e80) — Update libplacebo to 3330a515
-- [ ] [`032529d7`](https://github.com/moonlight-stream/moonlight-qt/commit/032529d7) — Update FFmpeg to 9.0.2 and libplacebo to e2972fd
-- [ ] [`b78956db`](https://github.com/moonlight-stream/moonlight-qt/commit/b78956db) — Update SDL to 383fb13 and disable CFG for OpenSSL
-- [ ] [`8ec57251`](https://github.com/moonlight-stream/moonlight-qt/commit/8ec57251) — Fix CFG violation on startup in OpenSSL
-- [ ] [`6e699e4d`](https://github.com/moonlight-stream/moonlight-qt/commit/6e699e4d) — Update libplacebo, sdl2-compat, and SDL3
+- [x] [`032529d7`](https://github.com/moonlight-stream/moonlight-qt/commit/032529d7) — Windows dependency updates included or superseded by v20.1.
+- [x] [`b78956db`](https://github.com/moonlight-stream/moonlight-qt/commit/b78956db) — SDL and OpenSSL CFG changes included or superseded in the Windows v20.1 bundle.
+- [x] [`8ec57251`](https://github.com/moonlight-stream/moonlight-qt/commit/8ec57251) — OpenSSL startup repair included in the Windows v20.1 bundle.
+- [x] [`6e699e4d`](https://github.com/moonlight-stream/moonlight-qt/commit/6e699e4d) — Superseded by the Windows v20.1 bundle.
 - [x] [`32c6ab6e`](https://github.com/moonlight-stream/moonlight-qt/commit/32c6ab6e) — Windows CI and versioned packaging use Qt 6.12 starting with 7.1.1.8.
 - [x] [`b0af84ea`](https://github.com/moonlight-stream/moonlight-qt/commit/b0af84ea) — Existing Windows packaging explicitly deploys the selected Qt kit’s OpenSSL plugin.
 - [ ] [`31780228`](https://github.com/moonlight-stream/moonlight-qt/commit/31780228) — Remove use of deprecated functions in OpenSSL 4.1
-- [ ] [`8cfc9437`](https://github.com/moonlight-stream/moonlight-qt/commit/8cfc9437) — Update SDL3, sdl2-compat, and libplacebo
+- [x] [`8cfc9437`](https://github.com/moonlight-stream/moonlight-qt/commit/8cfc9437) — Windows SDL3, sdl2-compat and libplacebo updates included in v20.1.
 - [ ] [`966638f9`](https://github.com/moonlight-stream/moonlight-qt/commit/966638f9) — Remove libplacebo patch that's no longer needed
 
 ### Optional build / release maintenance

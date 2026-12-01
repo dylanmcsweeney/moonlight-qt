@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Assembles a version-checked, standalone x64 MSI from an existing release build.
+Assembles a version-checked, standalone Windows MSI from an existing release build.
 
 .DESCRIPTION
 Run after qmake and jom have built Moonlight.exe and AntiHooking.dll in BuildDir.
@@ -22,9 +22,12 @@ param(
 
     [string] $DeployDir,
     [string] $OutputDirectory,
-    [string] $QtRoot = 'C:\local\programs\Qt\6.12.0\msvc2022_64',
+    [ValidateSet('x64', 'arm64')]
+    [string] $Architecture = 'x64',
+    [string] $QtRoot,
+    [string] $HostQtRoot,
     [string] $VisualStudioRoot = 'C:\Program Files\Microsoft Visual Studio\18\Community',
-    [string] $DxCDirectory = 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.28000.0\x64'
+    [string] $DxCDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -43,6 +46,23 @@ function Test-IsUnderDirectory {
 
     $parentPrefix = $Parent.TrimEnd('\', '/') + [System.IO.Path]::DirectorySeparatorChar
     return $Path.StartsWith($parentPrefix, [System.StringComparison]::OrdinalIgnoreCase)
+}
+
+function Assert-PeMachine {
+    param([string] $Path, [uint16] $ExpectedMachine)
+
+    $reader = [IO.BinaryReader]::new([IO.File]::OpenRead($Path))
+    try {
+        if ($reader.ReadUInt16() -ne 0x5A4D) { throw "Invalid executable header: $Path" }
+        $reader.BaseStream.Position = 0x3C
+        $reader.BaseStream.Position = $reader.ReadUInt32()
+        if ($reader.ReadUInt32() -ne 0x00004550 -or $reader.ReadUInt16() -ne $ExpectedMachine) {
+            throw "Expected $Architecture PE binary: $Path"
+        }
+    }
+    finally {
+        $reader.Dispose()
+    }
 }
 
 function Assert-RequiredFile {
@@ -168,7 +188,8 @@ if (-not (Test-IsUnderDirectory -Path $outputPath -Parent $script:SourceRoot) -a
 Assert-RequiredDirectory $outputPath
 
 $packageWorkPath = Join-Path $buildPath "msi-work-$Version"
-$msiName = "MoonlightSetup-x64-$Version.msi"
+$Architecture = $Architecture.ToLowerInvariant()
+$msiName = "MoonlightSetup-$Architecture-$Version.msi"
 $archivePath = Join-Path $outputPath $msiName
 $manifestPath = "$archivePath.json"
 
@@ -180,12 +201,30 @@ foreach ($path in @($deployPath, $packageWorkPath, $archivePath, $manifestPath))
 
 $buildExe = Join-Path $buildPath 'app\release\Moonlight.exe'
 $antiHookingDll = Join-Path $buildPath 'AntiHooking\release\AntiHooking.dll'
-$libraryDirectory = Join-Path $script:SourceRoot 'libs\windows\lib\x64'
+$libraryDirectory = Join-Path $script:SourceRoot "libs\windows\lib\$Architecture"
 $gameControllerDb = Join-Path $script:SourceRoot 'app\SDL_GameControllerDB\gamecontrollerdb.txt'
 $safeStartupSource = Join-Path $script:SourceRoot 'scripts\Moonlight Safe Startup.cmd'
-$windeployqt = Join-Path $QtRoot 'bin\windeployqt.exe'
+$qtBinSuffix = if ($Architecture -eq 'arm64') { 'msvc2022_arm64' } else { 'msvc2022_64' }
+if ([string]::IsNullOrWhiteSpace($QtRoot)) {
+    $QtRoot = Join-Path 'C:\local\programs\Qt\6.12.0' $qtBinSuffix
+}
+if ([string]::IsNullOrWhiteSpace($DxCDirectory)) {
+    $DxCDirectory = Join-Path 'C:\Program Files (x86)\Windows Kits\10\bin\10.0.28000.0' $Architecture
+}
+$qtDeploymentArguments = @()
+$windeployQtRoot = $QtRoot
+if ($Architecture -eq 'arm64') {
+    if ([string]::IsNullOrWhiteSpace($HostQtRoot)) {
+        $HostQtRoot = Join-Path (Split-Path (Get-FullPath $QtRoot)) 'msvc2022_64'
+    }
+    $qtpaths = Join-Path $QtRoot 'bin\host-qtpaths.bat'
+    Assert-RequiredFile $qtpaths
+    $qtDeploymentArguments = @('--qtpaths', $qtpaths)
+    $windeployQtRoot = $HostQtRoot
+}
+$windeployqt = Join-Path $windeployQtRoot 'bin\windeployqt.exe'
 $msbuild = Join-Path $VisualStudioRoot 'MSBuild\Current\Bin\MSBuild.exe'
-$vcRedist = Join-Path $VisualStudioRoot 'VC\Redist\MSVC\14.52.37025\x64\Microsoft.VC145.CRT'
+$vcRedist = Join-Path $VisualStudioRoot "VC\Redist\MSVC\14.52.37025\$Architecture\Microsoft.VC145.CRT"
 $wixProject = Join-Path $script:SourceRoot 'wix\Moonlight\Moonlight.wixproj'
 
 foreach ($path in @($buildExe, $antiHookingDll, $gameControllerDb, $safeStartupSource, $windeployqt, $msbuild, $wixProject)) {
@@ -197,6 +236,10 @@ Assert-RequiredDirectory $DxCDirectory
 foreach ($fileName in @('dxcompiler.dll', 'dxil.dll')) {
     Assert-RequiredFile (Join-Path $DxCDirectory $fileName)
 }
+
+$expectedMachine = if ($Architecture -eq 'arm64') { 0xAA64 } else { 0x8664 }
+Assert-PeMachine -Path $buildExe -ExpectedMachine $expectedMachine
+Assert-PeMachine -Path $antiHookingDll -ExpectedMachine $expectedMachine
 
 $fileInfo = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($buildExe)
 $fileVersion = $fileInfo.FileVersion.Trim()
@@ -233,9 +276,17 @@ try {
         '--no-ffmpeg',
         $buildExe
     )
-    & $windeployqt @windeployArgs
+    & $windeployqt @qtDeploymentArguments @windeployArgs
     if ($LASTEXITCODE -ne 0) {
         throw "windeployqt failed with exit code $LASTEXITCODE."
+    }
+
+    # windeployqt may stage the host ICU on ARM64. Windows supplies target ICU.
+    if ($Architecture -eq 'arm64') {
+        $stagedIcu = Join-Path $deployPath 'icuuc.dll'
+        if (Test-Path -LiteralPath $stagedIcu -PathType Leaf) {
+            Remove-Item -LiteralPath $stagedIcu
+        }
     }
 
     $qtTlsPlugin = Join-Path $QtRoot 'plugins\tls\qopensslbackend.dll'
@@ -277,7 +328,7 @@ try {
             '-Restore',
             $wixProject,
             '/p:Configuration=release',
-            '/p:Platform=x64',
+            "/p:Platform=$Architecture",
             "/p:OutputPath=$packageOutputPath/",
             "/p:IntermediateOutputPath=$packageObjPath/",
             "/p:MSBuildProjectExtensionsPath=$packageObjPath/"
@@ -360,7 +411,7 @@ try {
             trackedStatus = $sourceState.TrackedStatus
         }
         build = [ordered]@{
-            architecture = 'x64'
+            architecture = $Architecture
             configuration = 'release'
             buildDirectory = $buildPath
             dependencyDirectory = $deployPath

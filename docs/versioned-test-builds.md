@@ -6,6 +6,18 @@ Each version has a committed change record under `docs/releases`, a committed `a
 
 The MSI's executable and dependencies come from the same release build and a new deployment directory. Build and test logs remain under `build`. Existing portable settings and installed copies are not used as packaging inputs. Preparing a build does not install it or push commits to GitHub.
 
+## Universal EXE installer
+
+Build the same release for x64 and ARM64 to create the WiX EXE. On x64 Windows, use the x64-to-ARM64 MSVC tools and the ARM64 Qt kit's `host-qmake.bat` for the ARM64 build. Package each architecture with `package-versioned-msi.ps1`. The script defaults to x64 and accepts `-Architecture arm64` for the cross-build.
+
+Run the bundle script with the two MSIs and their adjacent JSON manifests. It reuses the exact MSI bytes and archives the versioned EXE and its own manifest alongside them.
+
+```powershell
+./scripts/package-versioned-bundle.ps1 -Version 7.1.1.11 -X64Msi MoonlightSetup-x64-7.1.1.11.msi -Arm64Msi MoonlightSetup-arm64-7.1.1.11.msi
+```
+
+The universal EXE selects the Windows architecture and can download Microsoft's Visual C++ runtime when required. The standalone MSI remains available for direct or offline installation.
+
 ## Installing the series
 
 `7.1.1.1` is newer than `7.1.0.0` for Windows Installer upgrade detection and uses the normal upgrade path. Windows compares only the first three version fields. The existing `AllowSameVersionUpgrades` setting permits replacing `7.1.1.1` with `7.1.1.2`, or the reverse. Use the direct archived MSI for this series.

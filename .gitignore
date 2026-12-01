@@ -13,6 +13,10 @@ MoonlightPortable*.7z
 MoonlightPortable*/
 MoonlightSetup-x64-*.msi
 MoonlightSetup-x64-*.msi.json
+MoonlightSetup-arm64-*.msi
+MoonlightSetup-arm64-*.msi.json
+MoonlightSetup-*.exe
+MoonlightSetup-*.exe.json
 
 # In-tree qmake output from scripts/build-fast-windows.cmd
 /.qmake.stash

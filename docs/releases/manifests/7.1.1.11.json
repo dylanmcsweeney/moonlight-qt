@@ -1,0 +1,48 @@
+{
+  "msiFile": "MoonlightSetup-x64-7.1.1.11.msi",
+  "msiSha256": "93f2ef4224f150cbc9d8c37e2f06b1dfd95873214ecb85f3133229c428e3ef08",
+  "exeSha256": "4ebe581c84a3672226db9a2ef78f7867926ffcf7b8beef54ea2eaedf3dffde36",
+  "version": "7.1.1.11",
+  "executable": {
+    "fileVersion": "7.1.1.11",
+    "productVersion": "7.1.1.11"
+  },
+  "msiProperties": {
+    "ProductVersion": "7.1.1.11",
+    "ProductCode": "{8853A8D9-1D17-4307-B6C5-36F493F9326A}",
+    "UpgradeCode": "{5C09F94E-F809-4C6A-9B7B-597C99F041FE}"
+  },
+  "source": {
+    "revision": "6a35895bb3e97e8256f81efb29f1a14de11187da",
+    "trackedClean": true,
+    "trackedStatus": ""
+  },
+  "build": {
+    "architecture": "x64",
+    "configuration": "release",
+    "buildDirectory": "C:\\local\\code\\3rdparty\\moonlight-qt_nonary\\build\\series-7.1.1.11-x64-release",
+    "dependencyDirectory": "C:\\local\\code\\3rdparty\\moonlight-qt_nonary\\build\\series-7.1.1.11-x64-release\\msi-deploy-7.1.1.11",
+    "qtRoot": "C:\\local\\programs\\Qt\\6.12.0\\msvc2022_64",
+    "windeployqt": "C:\\local\\programs\\Qt\\6.12.0\\msvc2022_64\\bin\\windeployqt.exe",
+    "msbuild": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\MSBuild\\Current\\Bin\\MSBuild.exe",
+    "vcRuntimeDirectory": "C:\\Program Files\\Microsoft Visual Studio\\18\\Community\\VC\\Redist\\MSVC\\14.52.37025\\x64\\Microsoft.VC145.CRT",
+    "dxcDirectory": "C:\\Program Files (x86)\\Windows Kits\\10\\bin\\10.0.28000.0\\x64",
+    "libraryDllCount": 13,
+    "vcRuntimeDllCount": 10
+  },
+  "windowsPrebuilts": {
+    "tag": "v20.1",
+    "x64Sha256": "5fc9f15fc61d8346ec44981127a39f3fe546afec1d7bc7858218eba2e3b0c646",
+    "arm64Sha256": "0bf846fb960052b3f4ae4a0a71436cbc24c8b90a2dca28cc3212798792568fe4"
+  },
+  "validation": {
+    "extractedFileCount": 1434,
+    "extractedExeHashMatches": true,
+    "payloadPathsMatchPrior": true,
+    "allPrebuiltDllHashesMatch": true,
+    "headlessSmokeExitCode": 0,
+    "headlessSmokeStderrBytes": 0,
+    "tlsRuntime": "OpenSSL 3.6.5",
+    "invalidCliPinCasesRejected": 4
+  }
+}

@@ -294,7 +294,8 @@ void PairCommandLineParser::parse(const QStringList &args)
     }
     m_Host = parser.positionalArguments().at(1);
     m_PredefinedPin = parser.value("pin");
-    if (!m_PredefinedPin.isEmpty() && m_PredefinedPin.length() != 4) {
+    static const QRegularExpression pinPattern(QStringLiteral("\\A[0-9]{4}\\z"));
+    if (!m_PredefinedPin.isEmpty() && !pinPattern.match(m_PredefinedPin).hasMatch()) {
         parser.showError("PIN must be 4 digits");
     }
 }

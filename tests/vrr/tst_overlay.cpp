@@ -20,9 +20,16 @@ public:
         SDL_Surface* surface = manager.getUpdatedOverlaySurface(type);
         const auto text = manager.getOverlayText(type);
         const bool enabled = manager.isOverlayEnabled(type);
+        const bool hasSurface = surface != nullptr;
         SDL_FreeSurface(surface);
         std::unique_lock<std::mutex> guard(lock);
-        if (type == OverlayDebug) last = text;
+        if (type == OverlayDebug) {
+            last = text;
+            lastHadSurface = hasSurface;
+        }
+        else if (type == OverlayStatusUpdate) {
+            ++statusCalls;
+        }
         ++calls;
         if (type == OverlayDebug && enabled && block) {
             entered = true;
@@ -40,9 +47,54 @@ public:
     std::mutex lock;
     std::condition_variable ready;
     bool block = false, entered = false;
+    bool lastHadSurface = false;
     unsigned calls = 0;
+    unsigned statusCalls = 0;
     std::string last;
 };
+
+namespace Overlay {
+struct OverlayManagerTestAccess {
+    static void updateHiddenAfterHideConsumed(OverlayManager& manager) {
+        // Stall dispatch after the worker consumes the hide.
+        std::unique_lock<std::mutex> dispatch(manager.m_RendererLock);
+        manager.setOverlayState(OverlayDebug, false);
+        const auto deadline = std::chrono::steady_clock::now() + 3s;
+        for (;;) {
+            {
+                std::lock_guard<std::mutex> state(manager.m_StateLock);
+                if (!manager.m_Overlays[OverlayDebug].dirty) break;
+            }
+            assert(std::chrono::steady_clock::now() < deadline);
+            std::this_thread::yield();
+        }
+        manager.updateOverlayText(OverlayDebug, "hidden after consumed hide");
+    }
+};
+}
+
+static void testHiddenUpdatePreservesConsumedHide()
+{
+    OverlayManager manager;
+    Presenter presenter(manager);
+    manager.setOverlayRenderer(&presenter);
+    manager.updateOverlayText(OverlayDebug, "visible before hide");
+    manager.setOverlayState(OverlayDebug, true);
+    presenter.awaitText("visible before hide");
+    {
+        std::unique_lock<std::mutex> guard(presenter.lock);
+        assert(presenter.ready.wait_for(guard, 3s, [&] { return presenter.statusCalls > 0; }));
+        assert(presenter.lastHadSurface);
+    }
+    OverlayManagerTestAccess::updateHiddenAfterHideConsumed(manager);
+    presenter.awaitText("hidden after consumed hide");
+    {
+        std::lock_guard<std::mutex> guard(presenter.lock);
+        assert(!presenter.lastHadSurface);
+    }
+    assert(!manager.isOverlayEnabled(OverlayDebug));
+    manager.setOverlayRenderer(nullptr);
+}
 
 int main(int argc, char** argv)
 {
@@ -151,6 +203,7 @@ int main(int argc, char** argv)
     QCoreApplication app(argc, argv);
     assert(argc == 2 && QDir::setCurrent(argv[1])); // Directory containing ModeSeven.ttf.
     assert(SDL_Init(SDL_INIT_TIMER) == 0);
+    testHiddenUpdatePreservesConsumedHide();
     {
         OverlayManager manager;
         manager.setStatusMessage(StatusSource::Network, "network loss");

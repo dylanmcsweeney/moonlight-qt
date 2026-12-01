@@ -228,6 +228,7 @@ SOURCES += \
 
 HEADERS += \
     streaming/input/dualsensehid.h \
+    streaming/input/gamepadstickmerge.h \
     streaming/input/dualsensetriggers.h \
     ../third-party/saxense/packet.h \
     SDL_compat.h \

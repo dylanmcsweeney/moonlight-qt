@@ -10,7 +10,8 @@ backendreliability.file = backend-batch2/backendreliability.pro
 lifecyclebatch3.file = lifecycle-batch3/lifecyclebatch3.pro
 corecompat.file = corecompat/corecompat.pro
 keyboard.file = keyboard/keyboard.pro
-SUBDIRS += streamprofiles startup bitstream backendreliability lifecyclebatch3 corecompat keyboard
+gamepadStickMerge.file = input/gamepadstickmerge.pro
+SUBDIRS += streamprofiles startup bitstream backendreliability lifecyclebatch3 corecompat keyboard gamepadStickMerge
 
 contains(CONFIG, tests) {
     framecolor.file = $$PWD/framecolor/framecolor.pro

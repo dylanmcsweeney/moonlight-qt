@@ -1011,9 +1011,10 @@ bool Session::initialize(QQuickWindow* qtWindow)
         break;
     case StreamingPreferences::VCC_FORCE_PYROWAVE:
         // PyroWave is only ever used on request, since it needs a wired link with
-        // hundreds of Mbps to spare. H.264 remains the fallback for other hosts.
-        // The 4:4:4 and 10-bit profiles are masked below like the other codecs'.
-        m_SupportedVideoFormats.removeByMask(~VIDEO_FORMAT_MASK_H264);
+        // hundreds of Mbps to spare. Retain a conventional HDR path when
+        // available, plus H.264 for SDR. Apply the user's HDR and chroma below.
+        m_SupportedVideoFormats.removeByMask(~(VIDEO_FORMAT_MASK_H264 |
+            ((VIDEO_FORMAT_MASK_H265 | VIDEO_FORMAT_MASK_AV1) & VIDEO_FORMAT_MASK_10BIT)));
         m_SupportedVideoFormats.prepend(VIDEO_FORMAT_PYROWAVE);
         m_SupportedVideoFormats.prepend(VIDEO_FORMAT_PYROWAVE_444);
         m_SupportedVideoFormats.prepend(VIDEO_FORMAT_PYROWAVE_HDR10);
@@ -1160,7 +1161,7 @@ bool Session::validateLaunch(SDL_Window* testWindow)
 
     if (m_SupportedVideoFormats & VIDEO_FORMAT_MASK_PYROWAVE) {
         if (!(m_Computer->serverCodecModeSupport & SCM_PYROWAVE)) {
-            emitLaunchWarning(tr("Your host PC doesn't support PyroWave. Using H.264 instead."));
+            emitLaunchWarning(tr("Your host PC doesn't support PyroWave. Using a standard video codec instead."));
             m_SupportedVideoFormats.removeByMask(VIDEO_FORMAT_MASK_PYROWAVE);
         }
         else if (getDecoderAvailability(testWindow,
@@ -1169,7 +1170,7 @@ bool Session::validateLaunch(SDL_Window* testWindow)
                                         m_StreamConfig.width,
                                         m_StreamConfig.height,
                                         m_StreamConfig.fps) == DecoderAvailability::None) {
-            emitLaunchWarning(tr("This PC's GPU driver can't decode PyroWave. Using H.264 instead."));
+            emitLaunchWarning(tr("This PC's GPU driver can't decode PyroWave. Using a standard video codec instead."));
             m_SupportedVideoFormats.removeByMask(VIDEO_FORMAT_MASK_PYROWAVE);
         }
         else {
@@ -1592,8 +1593,8 @@ void Session::getWindowDimensions(int& x, int& y,
     // a distinct usable area on at least one display.
     if (usableBounds.w != 0 &&
             WMUtils::hasDisplayUsableBounds() &&
-            m_StreamConfig.width <= usableBounds.w &&
-            m_StreamConfig.height <= usableBounds.h) {
+            m_StreamConfig.width <= static_cast<int>(usableBounds.w * 0.95f) &&
+            m_StreamConfig.height <= static_cast<int>(usableBounds.h * 0.95f)) {
         width = m_StreamConfig.width;
         height = m_StreamConfig.height;
     }
@@ -1763,6 +1764,15 @@ void Session::toggleFullscreen()
         getWindowDimensions(x, y, width, height);
         SDL_SetWindowSize(m_Window, width, height);
         SDL_SetWindowPosition(m_Window, x, y);
+    }
+#endif
+
+#if defined(Q_OS_WIN32) || defined(Q_OS_DARWIN)
+    // A mode change can leave the window size unchanged after we deleted the decoder.
+    SDL_Event resetEvent = {};
+    resetEvent.type = SDL_RENDER_DEVICE_RESET;
+    if (SDL_PushEvent(&resetEvent) < 0) {
+        SDL_LogError(SDL_LOG_CATEGORY_APPLICATION, "Failed to request a decoder reset: %s", SDL_GetError());
     }
 #endif
 
@@ -1938,8 +1948,8 @@ bool Session::startConnectionAsync()
                                                                          false);
     }
 
-    // Likewise, a PyroWave default bitrate is far too high for the H.264
-    // fallback used when the host or this PC can't do PyroWave.
+    // Use the conventional default bitrate when capability checks have
+    // already ruled out PyroWave before opening the connection.
     if (m_Preferences->videoCodecConfig == StreamingPreferences::VCC_FORCE_PYROWAVE &&
         !(m_StreamConfig.supportedVideoFormats & VIDEO_FORMAT_MASK_PYROWAVE) &&
         m_StreamConfig.bitrate == StreamingPreferences::getDefaultPyroWaveBitrate(m_StreamConfig.width,

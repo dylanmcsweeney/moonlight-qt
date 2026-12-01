@@ -110,7 +110,8 @@ void OverlayManager::updateOverlayText(OverlayType type, const char* text)
         auto& overlay = m_Overlays[type];
         SDL_utf8strlcpy(overlay.text, text, sizeof(overlay.text));
         ++overlay.revision;
-        overlay.dirty = overlay.dirty || overlay.enabled;
+        // Hidden text can supersede a consumed hide before its null surface publishes.
+        overlay.dirty = true;
         overlay.queued = std::chrono::steady_clock::now();
     }
     m_WorkReady.notify_one();

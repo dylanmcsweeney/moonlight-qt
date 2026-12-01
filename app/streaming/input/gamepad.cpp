@@ -6,6 +6,7 @@
 #include "SDL_compat.h"
 #include "settings/mappingmanager.h"
 #include "streaming/input/dualsensehaptics.h"
+#include "streaming/input/gamepadstickmerge.h"
 #include "streaming/input/steamcontroller.h"
 
 #include <QtMath>
@@ -81,6 +82,12 @@ void SdlInputHandler::sendGamepadState(GamepadState* state)
 
     // When in single controller mode, merge all gamepad state together
     if (!m_MultiController) {
+        const auto sticks = GamepadStickMerge::select(m_GamepadState, MAX_GAMEPADS, state->index);
+        lsX = sticks.left.x;
+        lsY = sticks.left.y;
+        rsX = sticks.right.x;
+        rsY = sticks.right.y;
+
         for (int i = 0; i < MAX_GAMEPADS; i++) {
             if (m_GamepadState[i].index == state->index) {
                 buttons |= m_GamepadState[i].buttons;
@@ -89,17 +96,6 @@ void SdlInputHandler::sendGamepadState(GamepadState* state)
                 }
                 if (rt < m_GamepadState[i].rt) {
                     rt = m_GamepadState[i].rt;
-                }
-
-                // We use abs() here instead of qAbs() for get proper integer promotion to
-                // correctly handle abs(-32768), which is not representable in a short.
-                if (abs(lsX) < abs(m_GamepadState[i].lsX) || abs(lsY) < abs(m_GamepadState[i].lsY)) {
-                    lsX = m_GamepadState[i].lsX;
-                    lsY = m_GamepadState[i].lsY;
-                }
-                if (abs(rsX) < abs(m_GamepadState[i].rsX) || abs(rsY) < abs(m_GamepadState[i].rsY)) {
-                    rsX = m_GamepadState[i].rsX;
-                    rsY = m_GamepadState[i].rsY;
                 }
             }
         }
@@ -935,6 +931,7 @@ void SdlInputHandler::rumble(unsigned short controllerNumber, unsigned short low
     if (m_GamepadState[controllerNumber].hapticMethod == GAMEPAD_HAPTIC_METHOD_LEFTRIGHT) {
         if (m_GamepadState[controllerNumber].hapticEffectId >= 0) {
             SDL_HapticDestroyEffect(haptic, m_GamepadState[controllerNumber].hapticEffectId);
+            m_GamepadState[controllerNumber].hapticEffectId = -1;
         }
     } else if (m_GamepadState[controllerNumber].hapticMethod == GAMEPAD_HAPTIC_METHOD_SIMPLERUMBLE) {
         SDL_HapticRumbleStop(haptic);
@@ -1008,7 +1005,7 @@ void SdlInputHandler::setMotionEventState(uint16_t controllerNumber, uint8_t mot
             continue;
         }
 
-        uint8_t reportPeriodMs = reportRateHz ? (1000 / reportRateHz) : 0;
+        const uint16_t reportPeriodMs = reportRateHz ? SDL_max(1000U / reportRateHz, 1U) : 0;
         switch (motionType) {
         case LI_MOTION_TYPE_ACCEL:
             state->accelReportPeriodMs = reportPeriodMs;
@@ -1158,7 +1155,7 @@ int SdlInputHandler::getAttachedGamepadMask()
             SDL_JoystickGetGUIDString(SDL_JoystickGetDeviceGUID(i),
                                       guidStr, sizeof(guidStr));
 
-            if (!m_IgnoreDeviceGuids.contains(guidStr, Qt::CaseInsensitive))
+            if (!m_IgnoreDeviceGuids.contains(guidStr, Qt::CaseInsensitive) && count < MAX_GAMEPADS)
             {
                 mask |= (1 << count++);
             }

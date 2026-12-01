@@ -182,7 +182,7 @@ ApplicationWindow {
             startupRecoveryDialog.open()
         }
         if (isGuiLaunch) {
-            if (SystemProperties.isWow64) {
+            if (StreamingPreferences.configurationWarnings && SystemProperties.isWow64) {
                 wow64Dialog.open()
             }
 
@@ -205,7 +205,7 @@ ApplicationWindow {
     }
 
     function hasHardwareAccelerationChanged() {
-        if (!SystemProperties.hasHardwareAcceleration) {
+        if (StreamingPreferences.configurationWarnings && !SystemProperties.hasHardwareAcceleration) {
             if (SystemProperties.isRunningXWayland) {
                 xWaylandDialog.open()
             }
@@ -216,7 +216,7 @@ ApplicationWindow {
     }
 
     function hasUnmappedGamepadsChanged() {
-        if (SystemProperties.unmappedGamepads) {
+        if (StreamingPreferences.configurationWarnings && SystemProperties.unmappedGamepads) {
             unmappedGamepadDialog.unmappedGamepads = SystemProperties.unmappedGamepads
             unmappedGamepadDialog.open()
         }

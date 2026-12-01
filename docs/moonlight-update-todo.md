@@ -4,6 +4,14 @@ Last reviewed: November 30, 2026. This is a review and integration queue, not ap
 
 The cumulative Windows test builds are recorded in the [versioned build index](versioned-test-builds.md).
 
+## Release candidate refresh — November 30, 2026
+
+- Refetched both upstreams. Original Moonlight `29f121a7..990229fb` adds 41 commits. Nonary `f586143c..e77ff437` adds 112 commits, including merges, through daily.205. [Original Moonlight comparison](https://github.com/moonlight-stream/moonlight-qt/compare/29f121a7...990229fb). [Nonary comparison](https://github.com/Nonary/moonlight-qt/compare/f586143c...e77ff437).
+- [7.1.1.11](releases/7.1.1.11.md) selects Windows and shared correctness fixes, plus the PyroWave HDR fallback, overlay-hide repair and merged-stick fix from Nonary.
+- Keep original Moonlight’s DPI-based sizing (`990229fb`) for mixed-DPI testing. The release candidate uses the separate window chrome fix (`2599d23e`). Keep Qt 6.12.1, dependency bundle v22 and the next common-c sync for a separate comparison against v20.1 and the current PyroWave core.
+- Defer Nonary’s per-game settings (`4aa59cf1`), console interface (`17c572d7`), Ultra Low Latency (`17cf90ed`) and Composition experiments (`8b72b245`). The profile features need integration with per-PC and multi-instance settings. The pacing changes need a live baseline comparison. Bluetooth controller speaker audio (`b72d0c20`), Steam Controller direct HID, and platform packages and timing changes still need corresponding hardware or platform checks.
+- Review upstream Vulkan swapchain failure handling (`bbfcf53f`) with the fork’s deferred VRR presentation path. The candidate takes the narrower queue-count and destruction-order fixes.
+
 ## Deferred keyboard features
 
 - [ ] Add an opt-in per-PC setting to reverse unambiguous swaps in the Windows client’s registry `Scancode Map` for a stream. The double-remap hypothesis is that the VHF virtual keyboard goes through the host’s map after Moonlight receives the client’s already-mapped event. The observed Ctrl/Caps Lock swap works with the host’s Windows SendInput backend. Read the client map at stream startup, handle extended scan codes, and keep press/release and modifier accounting consistent. Leave disabled keys, ambiguous mappings and the local Windows keyboard state alone. Compare VHF and SendInput with matching and different client/host maps.

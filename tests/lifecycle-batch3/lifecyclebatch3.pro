@@ -11,6 +11,7 @@ INCLUDEPATH += $$PWD/../../app
 SOURCES += tst_lifecyclebatch3.cpp
 
 HEADERS += \
+    ../../app/diagnostics/asynclogwriter.h \
     ../../app/displaybounds.h \
     ../../app/logfile.h \
     ../../app/streaming/input/steamcontroller.h

@@ -17,6 +17,8 @@ param(
     [Parameter(Mandatory = $true)]
     [string] $Arm64Msi,
 
+    [string] $OutputDirectory,
+
     [string] $VisualStudioRoot = 'C:\Program Files\Microsoft Visual Studio\18\Community'
 )
 
@@ -40,9 +42,16 @@ function Read-MsiInput {
 }
 
 $root = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$workRoot = Join-Path $root "build/installer-exe-$Version"
+$archiveDirectory = $root
+if ($OutputDirectory) {
+    $archiveDirectory = (Resolve-Path -LiteralPath $OutputDirectory).Path
+    if (-not (Test-Path -LiteralPath $archiveDirectory -PathType Container)) {
+        throw "OutputDirectory must be an existing directory: $archiveDirectory"
+    }
+}
+$workRoot = Join-Path $archiveDirectory "build/installer-exe-$Version"
 $exeName = "MoonlightSetup-$Version.exe"
-$archivePath = Join-Path $root $exeName
+$archivePath = Join-Path $archiveDirectory $exeName
 $manifestPath = "$archivePath.json"
 foreach ($path in $workRoot, $archivePath, $manifestPath) {
     if (Test-Path -LiteralPath $path) { throw "Refusing to overwrite an existing path: $path" }

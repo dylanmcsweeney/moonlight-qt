@@ -3,6 +3,7 @@
 #include <QVector>
 #include <QtTest>
 
+#include "diagnostics/asynclogwriter.h"
 #include "displaybounds.h"
 #include "logfile.h"
 #include "streaming/input/steamcontroller.h"
@@ -15,6 +16,7 @@ private slots:
     void displayBoundsMustDifferFromFullBounds();
     void privateLogFileUsesUniqueProcessName();
     void existingLogFileIsNotOpenedOrTruncated();
+    void logWriterDrainsAndKeepsItsThread();
     void knownSteamControllerProductsAreRecognized();
 };
 
@@ -96,6 +98,43 @@ void LifecycleBatch3Tests::existingLogFileIsNotOpenedOrTruncated()
     QFile preserved(existingPath);
     QVERIFY(preserved.open(QIODevice::ReadOnly));
     QCOMPARE(preserved.readAll(), QByteArray("keep this log"));
+}
+
+void LifecycleBatch3Tests::logWriterDrainsAndKeepsItsThread()
+{
+    struct Entry {
+        QString message;
+        bool normalOutput;
+        std::thread::id thread;
+    };
+    static QVector<Entry> entries;
+    entries.clear();
+
+    // Access the recorded entries only when the worker is drained or stopped.
+    {
+        AsyncLogWriter writer([](const QString& message, bool normalOutput) {
+            entries.append({message, normalOutput, std::this_thread::get_id()});
+        });
+        QVERIFY(!writer.enqueue(QStringLiteral("before startup"), true));
+        QVERIFY(writer.start());
+        QVERIFY(writer.enqueue(QStringLiteral("render warning"), true));
+        QVERIFY(writer.enqueue(QStringLiteral("capture only"), false));
+        writer.drain();
+
+        QCOMPARE(entries.size(), 2);
+        QCOMPARE(entries[0].message, QStringLiteral("render warning"));
+        QVERIFY(entries[0].normalOutput);
+        QCOMPARE(entries[1].message, QStringLiteral("capture only"));
+        QVERIFY(!entries[1].normalOutput);
+        QVERIFY(entries[0].thread != std::this_thread::get_id());
+        QVERIFY(entries[0].thread == entries[1].thread);
+
+        QVERIFY(writer.enqueue(QStringLiteral("after drain"), true));
+    }
+
+    QCOMPARE(entries.size(), 3);
+    QCOMPARE(entries[2].message, QStringLiteral("after drain"));
+    QVERIFY(entries[0].thread == entries[2].thread);
 }
 
 void LifecycleBatch3Tests::knownSteamControllerProductsAreRecognized()

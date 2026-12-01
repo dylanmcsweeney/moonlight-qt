@@ -259,6 +259,7 @@ HEADERS += \
     settings/uistartuprecovery.h \
     settings/streamprofilemanager.h \
     settings/buildidentity.h \
+    diagnostics/asynclogwriter.h \
     diagnostics/diagnosticcapture.h \
     diagnostics/gputrace.h \
     diagnostics/diagnosticzip.h \

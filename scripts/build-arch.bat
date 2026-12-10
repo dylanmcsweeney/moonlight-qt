@@ -33,68 +33,72 @@ if /I "%BUILD_CONFIG%"=="debug" (
             )
         ) else (
             echo Invalid build configuration - expected 'debug' or 'release'
-            echo Usage: scripts\build-arch.bat ^(release^|debug^)
+            echo Usage: scripts\build-arch.bat ^(release^|debug^) [x64^|arm64^|x86]
             exit /b 1
         )
     )
 )
 
-rem Locate qmake and determine if we're using qmake.exe or (host-)qmake.bat
-rem (host-)qmake.bat is an ARM64 forwarder to the x64 version of qmake.exe
-where qmake.bat
-if !ERRORLEVEL! EQU 0 (
-    set QMAKE_CMD=call qmake.bat
-) else (
-    where host-qmake.bat
-    if !ERRORLEVEL! EQU 0 (
-        set QMAKE_CMD=call host-qmake.bat
-    ) else (
-        where qmake.exe
-        if !ERRORLEVEL! EQU 0 (
-            set QMAKE_CMD=qmake.exe
-        ) else (
-            echo Unable to find QMake. Did you add Qt bins to your PATH?
-            goto Error
-        )
-    )
+rem Start with the first Qt kit on PATH to find the Qt version.
+set "QT_PATH="
+for /F "delims=" %%i in ('where qmake 2^>nul') do (
+    if not defined QT_PATH set "QT_PATH=%%~dpi"
+)
+if not defined QT_PATH (
+    echo Unable to find QMake. Select a Qt kit or put its bin directory on PATH.
+    exit /b 1
+)
+set "QT_PATH=%QT_PATH:~0,-1%"
+
+rem Qt Creator can supply its x64 PATH even for an explicitly ARM64 tool.
+rem Use the sibling kit from the same Qt version when a target is requested.
+for %%i in ("%QT_PATH%\..") do set "QT_KIT_NAME=%%~nxi"
+for %%i in ("%QT_PATH%\..\..") do set "QT_VERSION_PATH=%%~fi"
+if /I "%~2"=="arm64" if /I "%QT_KIT_NAME:~-3%"=="_64" (
+    set "QT_PATH=%QT_VERSION_PATH%\%QT_KIT_NAME:~0,-3%_arm64\bin"
+)
+if /I "%~2"=="x64" if /I "%QT_KIT_NAME:~-6%"=="_arm64" (
+    set "QT_PATH=%QT_VERSION_PATH%\%QT_KIT_NAME:~0,-6%_64\bin"
+)
+for %%i in ("%QT_PATH%\..") do set "QT_KIT_NAME=%%~nxi"
+
+set "QMAKE_CMD="
+if exist "%QT_PATH%\qmake.exe" set QMAKE_CMD="%QT_PATH%\qmake.exe"
+if exist "%QT_PATH%\host-qmake.bat" set QMAKE_CMD=call "%QT_PATH%\host-qmake.bat"
+if exist "%QT_PATH%\qmake.bat" set QMAKE_CMD=call "%QT_PATH%\qmake.bat"
+if not defined QMAKE_CMD (
+    echo QMake is missing in "%QT_PATH%". Install the requested Qt kit for this Qt version.
+    exit /b 1
 )
 
-rem Find Qt path to determine our architecture
-for /F %%i in ('where qmake') do set QT_PATH=%%i
-
-rem Strip the qmake filename off the end to get the Qt bin directory itself
-set QT_PATH=%QT_PATH:\qmake.exe=%
-set QT_PATH=%QT_PATH:\qmake.bat=%
-set QT_PATH=%QT_PATH:\qmake.cmd=%
-
 echo QT_PATH=%QT_PATH%
-if not x%QT_PATH:_arm64=%==x%QT_PATH% (
+if /I "%QT_KIT_NAME:~-6%"=="_arm64" (
     set ARCH=arm64
 
     rem Replace the _arm64 suffix with _64 to get the x64 bin path
-    set HOSTBIN_PATH=%QT_PATH:_arm64=_64%
+    set "HOSTBIN_PATH=%QT_VERSION_PATH%\%QT_KIT_NAME:~0,-6%_64\bin"
     echo HOSTBIN_PATH=!HOSTBIN_PATH!
 
-    if exist %QT_PATH%\host-qtpaths.bat (
+    if exist "%QT_PATH%\host-qtpaths.bat" (
         echo Using windeployqt.exe from HOSTBIN_PATH
-        set WINDEPLOYQT_CMD=!HOSTBIN_PATH!\windeployqt.exe --qtpaths %QT_PATH%\host-qtpaths.bat
+        set WINDEPLOYQT_CMD="!HOSTBIN_PATH!\windeployqt.exe" --qtpaths "%QT_PATH%\host-qtpaths.bat"
     ) else (
-        if exist %QT_PATH%\windeployqt.exe (
+        if exist "%QT_PATH%\windeployqt.exe" (
             echo Using windeployqt.exe from QT_PATH
-            set WINDEPLOYQT_CMD=windeployqt.exe
+            set WINDEPLOYQT_CMD="%QT_PATH%\windeployqt.exe"
         ) else (
             echo Using windeployqt.exe from HOSTBIN_PATH
-            set WINDEPLOYQT_CMD=!HOSTBIN_PATH!\windeployqt.exe --qtpaths %QT_PATH%\qtpaths.bat
+            set WINDEPLOYQT_CMD="!HOSTBIN_PATH!\windeployqt.exe" --qtpaths "%QT_PATH%\qtpaths.bat"
         )
     )
 ) else (
-    if not x%QT_PATH:_64=%==x%QT_PATH% (
+    if /I "%QT_KIT_NAME:~-3%"=="_64" (
         set ARCH=x64
-        set WINDEPLOYQT_CMD=windeployqt.exe
+        set WINDEPLOYQT_CMD="%QT_PATH%\windeployqt.exe"
     ) else (
         if not x%QT_PATH:msvc=%==x%QT_PATH% (
             set ARCH=x86
-            set WINDEPLOYQT_CMD=windeployqt.exe
+            set WINDEPLOYQT_CMD="%QT_PATH%\windeployqt.exe"
         ) else (
             echo Unable to determine Qt architecture
             goto Error
@@ -103,6 +107,10 @@ if not x%QT_PATH:_arm64=%==x%QT_PATH% (
 )
 
 echo Detected target architecture: %ARCH%
+if not "%~2"=="" if /I not "%~2"=="%ARCH%" (
+    echo Requested %~2 but found a %ARCH% Qt kit. Put the matching Qt version on PATH and retry.
+    exit /b 1
+)
 
 set SIGNTOOL_PARAMS=sign /tr http://timestamp.digicert.com /td sha256 /fd sha256 /sha1 8b9d0d682ad9459e54f05a79694bc10f9876e297 /v
 
@@ -148,6 +156,7 @@ for /f "usebackq delims=" %%i in (`%VSWHERE% -latest -property installationPath`
     call "%%i\VC\Auxiliary\Build\vcvarsall.bat" %VC_ARCH%
 )
 if !ERRORLEVEL! NEQ 0 goto Error
+set "PATH=%QT_PATH%;%PATH%"
 
 rem Find VC redistributable DLLs
 for /f "usebackq delims=" %%i in (`%VSWHERE% -latest -find VC\Redist\MSVC\*\%ARCH%\Microsoft.VC*.CRT`) do set VC_REDIST_DLL_PATH=%%i

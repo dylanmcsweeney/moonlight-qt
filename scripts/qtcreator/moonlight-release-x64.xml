@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<externaltool id="Moonlight_Build_Release_x64">
+    <description>Build the x64 Release MSI and portable ZIP for the active Qt version</description>
+    <displayname>Build x64 MSI and Portable ZIP</displayname>
+    <category>Moonlight Installers</category>
+    <executable output="showinpane" error="showinpane" modifiesdocument="no">
+        <path>cmd.exe</path>
+        <arguments>/d /c scripts\build-arch.bat release x64</arguments>
+        <workingdirectory>%{ActiveProject:ProjectDirectory}</workingdirectory>
+        <baseEnvironmentId>ActiveProject:BuildConfig:Env</baseEnvironmentId>
+    </executable>
+</externaltool>

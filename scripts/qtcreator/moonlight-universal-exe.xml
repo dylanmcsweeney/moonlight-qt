@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<externaltool id="Moonlight_Build_Universal_EXE">
+    <description>Combine the x64 and ARM64 Release MSI files into the universal EXE installer</description>
+    <displayname>Build Universal EXE</displayname>
+    <category>Moonlight Installers</category>
+    <executable output="showinpane" error="showinpane" modifiesdocument="no">
+        <path>powershell.exe</path>
+        <arguments>-NoProfile -File scripts\qtcreator\build-universal-exe.ps1</arguments>
+        <workingdirectory>%{ActiveProject:ProjectDirectory}</workingdirectory>
+    </executable>
+</externaltool>

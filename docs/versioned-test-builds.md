@@ -18,6 +18,16 @@ Run the bundle script with the two MSIs and their adjacent JSON manifests. It re
 
 The universal EXE selects the Windows architecture and can download Microsoft's Visual C++ runtime when required. The standalone MSI remains available for direct or offline installation.
 
+## Qt Creator installer tools
+
+Copy the three [external tool XML files](../scripts/qtcreator) into `%APPDATA%\QtProject\qtcreator\externaltools` and start Qt Creator. With Moonlight as the active project, the tools appear under **Tools → External → Moonlight Installers**.
+
+1. Run **Build x64 MSI and Portable ZIP**. WiX writes `build\build-x64-release\Moonlight.msi` and the script writes the ZIP under `build\installer-x64-release`.
+2. Run **Build ARM64 MSI and Portable ZIP**. Its MSI and ZIP go in the corresponding `build-arm64-release` and `installer-arm64-release` directories.
+3. Run **Build Universal EXE**. It checks that both MSI architectures and version numbers match this checkout, then writes `build\installer-release\MoonlightSetup-<version>.exe`.
+
+The two named architecture tools use the active Qt version and select the matching x64 or ARM64 kit from that version's installation. Both Qt packages must be installed side by side. These tools use the local `build-arch.bat` workflow, so they also compile the app and refresh their fixed output directories. Use the versioned packaging scripts above when archiving a test build with its Git revision and hashes.
+
 ## Installing the series
 
 `7.1.1.1` is newer than `7.1.0.0` for Windows Installer upgrade detection and uses the normal upgrade path. Windows compares only the first three version fields. The existing `AllowSameVersionUpgrades` setting permits replacing `7.1.1.1` with `7.1.1.2`, or the reverse. Use the direct archived MSI for this series.

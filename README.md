@@ -1,121 +1,23 @@
 # Moonlight PC (MasterShogo's Version)
 
-This is a fork of Nonary's fantastic fork of the fantastic original Moonlight application over at [Moonlight PC](https://github.com/moonlight-stream/moonlight-qt). This program, along with Sunshine, Apollo, and Vibepollo, are some of my favorite pieces of software because they enable us to have good device-to-device streaming entirely within our own homes with incredible quality and performance.
+This is one of very many forks of Moonlight. This fork is off of Nonary's version of the original Moonlight application.
 
-My version is just the beginnings of some GUI changes to allow for settings profiles, so that different hosts can have different settings and multiple profiles per host. Additionally I have improved the performance of the QT GUI and added some rendering options to help work around annoying bugs on different platforms. This is the beginning of what will probably be an entirely new GUI that wraps the streaming guts of the the current Moonlight application but with a new application name, but for now it is just a fork of the Moonlight project.
+[Moonlight (Nonary's version)](https://github.com/Nonary/moonlight-qt)
 
-Full disclosure, I am a professional software developer and I care deeply for high quality software, but I did not write most of my changes. In fact I have never done QT development at all! Most of the code in my changes are the result of quite a bit of back and forth debate between myself and GPT 5.6 Sol. But it did most of the work.
+[Moonlight (Original)](https://github.com/moonlight-stream/moonlight-qt).
 
-## Original README
-[Moonlight PC](https://moonlight-stream.org) is an open source PC client for NVIDIA GameStream and [Sunshine](https://github.com/LizardByte/Sunshine).
+This program, along with Sunshine, Apollo, and Vibepollo, are some of my favorite pieces of software because they enable us to have good device-to-device streaming entirely within our own homes with incredible quality and performance, and I am extremely happy to have the output of their work. Nonary's version is particularly special because of the incredible amount of work he has put into making it performant. At this point, we basically have a variable refresh rate (VRR) streaming application with low enough latency and high enough quality to make it functional for me to use as a work device to remote into my machines all day. It is almost indistinguishable from a native display. And pair with Vibepollo, Nonary's fork of Sunshine/Apollo, setting up a host to work with virtual displays and high performance options is very easy now.
 
-Moonlight also has mobile versions for [Android](https://github.com/moonlight-stream/moonlight-android) and [iOS](https://github.com/moonlight-stream/moonlight-ios).
+**Why does this fork exist?**
 
-You can follow development on our [Discord server](https://moonlight-stream.org/discord) and help translate Moonlight into your language on [Weblate](https://hosted.weblate.org/projects/moonlight/moonlight-qt/).
+There are two things I want out of Moonlight that aren't there yet, and so this build is entirely to meet my needs in work, gaming, and general computer use. That said, I am not opposed to putting other capabilities into it, but this is my focus:
 
- [![Build](https://img.shields.io/github/actions/workflow/status/moonlight-stream/moonlight-qt/build.yml?branch=master)](https://github.com/moonlight-stream/moonlight-qt/actions/workflows/build.yml?query=branch%3Amaster)
- [![Downloads](https://img.shields.io/github/downloads/moonlight-stream/moonlight-qt/total)](https://github.com/moonlight-stream/moonlight-qt/releases)
- [![Translation Status](https://hosted.weblate.org/widgets/moonlight/-/moonlight-qt/svg-badge.svg)](https://hosted.weblate.org/projects/moonlight/moonlight-qt/)
+1.) Better performance in the GUI. Moonlight's GUI is written in QT, which is fairly quick. However, exactly how QT renders its GUI affects its performance, and I have struggled with it lagging when performing simple actions like resizing the window and transitioning between panels. There have also been some bugs in the GUI. Besides fixing some bugs and adjusting the way things are laid out just a bit, the GUI is able to render faster now by letting you choose DX12 as a rendering backend in the global settings. This is not enabled by default yet (or at least it shouldn't be!), but if you enable it and restart the application, it should be a lot smoother. OpenGL is also an option that on my machine is still smoother than DX11, which is the default. There are also settings to override the refresh rate of the GUI rendering itself, which can affect certain VRR displays that don't handle applications rendering at certain rates while in VRR mode. Be warned, if you let it run unconstrained it will use more resources when the GUI is present. Although it does not render when the GUI is not present, so that isn't a concern once you start streaming.
+    
+2.) Settings profiles. I use this tool with several machines. And depending on the host and the circumstances I am in, I often have to change settings for a given host. This is just like any other remote desktop utility, except that other utilities let you changes settings on a per-host basis. All I have done here is let every host you connect to have its own settings panel, and there are additionally default settings. Settings that are truly global remain in their current place in the global settings panel. Changing settings while multiple instances of Moonlight is up is also handled gracefully, by each instance being aware of the settings and letting the user choose what to do when it discovers that another instance has changed the settings underneath it. Therefore there shouldn't ever be an indeterminant state in these events.
 
-## Features
- - Hardware accelerated video decoding on Windows, Mac, and Linux
- - H.264, HEVC, and AV1 codec support (AV1 requires Sunshine and a supported host GPU)
- - YUV 4:4:4 support (Sunshine only)
- - HDR streaming support
- - 7.1 surround sound audio support
- - 10-point multitouch support (Sunshine only)
- - Gamepad support with force feedback and motion controls for up to 16 players
- - Support for both pointer capture (for games) and direct mouse control (for remote desktop)
- - Support for passing system-wide keyboard shortcuts like Alt+Tab to the host
- 
-## Downloads
-- [Windows, macOS, and Steam Link](https://github.com/moonlight-stream/moonlight-qt/releases)
-- [Snap (for Ubuntu-based Linux distros)](https://snapcraft.io/moonlight)
-- [Flatpak (for other Linux distros)](https://flathub.org/apps/details/com.moonlight_stream.Moonlight)
-- [AppImage](https://github.com/moonlight-stream/moonlight-qt/releases)
-- [Raspberry Pi 4 and 5](https://github.com/moonlight-stream/moonlight-docs/wiki/Installing-Moonlight-Qt-on-Raspberry-Pi-4)
-- [Generic ARM 32-bit and 64-bit Debian packages](https://github.com/moonlight-stream/moonlight-docs/wiki/Installing-Moonlight-Qt-on-ARM%E2%80%90based-Single-Board-Computers) (not for Raspberry Pi)
-- [Experimental RISC-V Debian packages](https://github.com/moonlight-stream/moonlight-docs/wiki/Installing-Moonlight-Qt-on-RISC%E2%80%90V-Single-Board-Computers)
-- [NVIDIA Jetson and Nintendo Switch (Ubuntu L4T)](https://github.com/moonlight-stream/moonlight-docs/wiki/Installing-Moonlight-Qt-on-Linux4Tegra-(L4T)-Ubuntu)
 
-### Nightly Builds
-- [Downloads](https://nightly.link/moonlight-stream/moonlight-qt/workflows/build/master)
+My version is just the beginnings of what will probably be a newly named program with a different GUI. But right now I am just continuing to adjust my changes, integrate improvements from upstream, and get it pretty much how I like it. And while upstream Moonlight supports multiple platforms, mine only supports Windows x64, although Windows ARM64 should work and the installer is built for that as well. I just cannot test it without any hardware. I may support MacOS at some point in the future, while on iPad I currently use VoidLink Extreme, which I find to be exceptional for iPad use.
 
-#### Special Thanks
 
-[![Hosted By: Cloudsmith](https://img.shields.io/badge/OSS%20hosting%20by-cloudsmith-blue?logo=cloudsmith&style=flat-square)](https://cloudsmith.com)
-
-Hosting for Moonlight's Debian and L4T package repositories is graciously provided for free by [Cloudsmith](https://cloudsmith.com).
-
-## Building
-
-### Windows Build Requirements
-* Qt 6.7 SDK or later (earlier versions may work but are not officially supported)
-* [Visual Studio 2022](https://visualstudio.microsoft.com/downloads/) (Community edition is fine)
-* Select **MSVC** option during Qt installation. MinGW is not supported.
-* [7-Zip](https://www.7-zip.org/) (only if building installers for non-development PCs)
-* Graphics Tools (only if running debug builds)
-  * Install "Graphics Tools" in the Optional Features page of the Windows Settings app.
-  * Alternatively, run `dism /online /add-capability /capabilityname:Tools.Graphics.DirectX~~~~0.0.1.0` and reboot.
-
-### macOS Build Requirements
-* Qt 6.7 SDK or later (earlier versions may work but are not officially supported)
-* Xcode 14 or later (earlier versions may work but are not officially supported)
-* [create-dmg](https://github.com/sindresorhus/create-dmg) (only if building DMGs for use on non-development Macs)
-
-### Linux/Unix Build Requirements
-* Qt 6 is recommended, but Qt 5.12 or later is also supported (replace `qmake6` with `qmake` when using Qt 5).
-* GCC or Clang
-* FFmpeg 4.0 or later
-* Install the required packages:
-  * Debian/Ubuntu:
-    * Base Requirements: `libegl1-mesa-dev libgl1-mesa-dev libopus-dev libsdl2-dev libsdl2-ttf-dev libssl-dev libavcodec-dev libavformat-dev libswscale-dev libva-dev libvdpau-dev libxkbcommon-dev wayland-protocols libdrm-dev`
-    * Qt 6 (Recommended): `qt6-base-dev qt6-declarative-dev libqt6svg6-dev qt6-wayland qml6-module-qtquick-controls qml6-module-qtquick-templates qml6-module-qtquick-layouts qml6-module-qtqml-workerscript qml6-module-qtquick-window qml6-module-qtquick`
-    * Qt 5: `qtbase5-dev qt5-qmake qtdeclarative5-dev qtquickcontrols2-5-dev qml-module-qtquick-controls2 qml-module-qtquick-layouts qml-module-qtquick-window2 qml-module-qtquick2 qtwayland5`
-  * RedHat/Fedora (RPM Fusion repo required):
-    * Base Requirements: `openssl-devel SDL2-devel SDL2_ttf-devel ffmpeg-devel libva-devel libvdpau-devel opus-devel pulseaudio-libs-devel alsa-lib-devel libdrm-devel`
-    * Qt 6 (Recommended): `qt6-qtsvg-devel qt6-qtdeclarative-devel`
-    * Qt 5: `qt5-qtsvg-devel qt5-qtquickcontrols2-devel`
-* Building the Vulkan renderer requires a `libplacebo-dev`/`libplacebo-devel` version of at least v7.349.0 and FFmpeg 6.1 or later.
-
-### Steam Link Build Requirements
-* [Steam Link SDK](https://github.com/ValveSoftware/steamlink-sdk) cloned on your build system
-* STEAMLINK_SDK_PATH environment variable set to the Steam Link SDK path
-
-**Steam Link Hardware Limitations**  
-Moonlight builds for Steam Link are subject to hardware limitations of the Steam Link device:
-* Maximum resolution: **1080p (1920x1080)**
-* Maximum framerate: **60 FPS**
-* Maximum video bitrate: **40 Mbps**
-* **HDR streaming is not supported** on the original hardware
-
-### Docker containers
-If you want to use Docker for building, look at [this repo](https://github.com/cgutman/moonlight-packaging) containing canonical containers
-for different architectures, which handle building deps and extra linking for you.
-
-### Build Setup Steps
-1. Install the latest Qt SDK (and optionally, the Qt Creator IDE) from https://www.qt.io/download
-    * You can install Qt via Homebrew on macOS, but you will need to use `brew install qt --with-debug` to be able to create debug builds of Moonlight.
-    * You may also use your Linux distro's package manager for the Qt SDK as long as the packages are Qt 5.12 or later.
-    * This step is not required for building on Steam Link, because the Steam Link SDK includes Qt 5.14.
-2. Download submodules and dependencies
-    * Run `git submodule update --init --recursive` from within `moonlight-qt/`.
-    * On Windows and macOS, you must also run `setup-deps.ps1` (Windows) or `setup-deps.py` (macOS).
-    * Perform these steps each time you pull new changes from the Git repository.
-3. Open the project in Qt Creator or build from qmake on the command line.
-    * To build a binary for use on non-development machines, use the scripts in the `scripts` folder.
-        * For Windows builds, use `scripts\build-arch.bat` and `scripts\generate-bundle.bat`. Execute these scripts from the root of the repository within a Qt command prompt. Ensure  7-Zip binary directory is on your `%PATH%`.
-        * For macOS builds, use `scripts/generate-dmg.sh`. Execute this script from the root of the repository and ensure Qt's `bin` folder is in your `$PATH`.
-        * For Steam Link builds, run `scripts/build-steamlink-app.sh` from the root of the repository.
-    * To build from the command line for development use on macOS or Linux, run `qmake6 moonlight-qt.pro` then `make debug` or `make release`.
-        * The final binary will be placed in `app/moonlight`.
-    * To create an embedded build for a single-purpose device, use `qmake6 "CONFIG+=embedded" moonlight-qt.pro` and build normally.
-        * This build will lack windowed mode, Discord/Help links, and other features that don't make sense on an embedded device.
-        * For platforms with poor GPU performance, add `"CONFIG+=gpuslow"` to prefer direct KMSDRM rendering over GL/Vulkan renderers. Direct KMSDRM rendering can use dedicated YUV/RGB conversion and scaling hardware rather than slower GPU shaders for these operations.
-
-## Contribute
-1. Fork us
-2. Write code
-3. Send Pull Requests
-
-Check out our [website](https://moonlight-stream.org) for project links and information.
+Full disclosure, I am a professional software developer and I care deeply for high quality software, but I did not write most of my changes as I don't have much time to put into this project. AI has enabled me to make a custom version of the software that I love, and I want to use good development principles for this, but just not put in the time to actually write the code. Therefore, most of the code I have added and changed is from GPT/Codex.
